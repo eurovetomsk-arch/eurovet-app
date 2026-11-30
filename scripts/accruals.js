@@ -15,12 +15,12 @@ function payList(r){
   const role=(o,x)=>{if(!o.roles.includes(x))o.roles.push(x)};
   const adj=(o,a)=>(a.adj_items||[]).filter(i=>!i.is_cancel&&!i.cancelled).forEach(i=>o.items.push({l:(SAL_KIND[i.kind]||i.kind)+' '+ruDate(i.date)+(i.comment?' · '+i.comment:''),v:Number(i.amount),sg:true}));
   (r.admins||[]).forEach(a=>{const o=get(a);o.total+=Number(a.total||0);role(o,'администратор');
-    o.items.push({l:'За смены: '+a.shifts+' × '+money(Number(a.shift_rate)),v:Number(a.shift_pay)});
+    o.items.push({l:shiftTotalLabel(a,'За смены: '+a.shifts+' × '+money(Number(a.shift_rate))),v:Number(a.shift_pay)});
     o.items.push({l:'Процент '+pc+'% от выручки аптеки ('+money(Number(a.pharm_val))+')',v:Number(a.pct_pay)});
-    o.items.push({l:Number(a.late_hours)>0?'Переработка: '+a.late_hours+' ч × '+money(Number(rt.hour)):'Переработка: нет',v:Number(a.late_pay)});
+    if(!(a.days||[]).some(hasShiftHours))o.items.push({l:Number(a.late_hours)>0?'Переработка: '+a.late_hours+' ч × '+money(Number(rt.hour)):'Переработка: нет',v:Number(a.late_pay)});
     adj(o,a)});
   (r.assistants||[]).forEach(a=>{const o=get(a);o.total+=Number(a.total||0);role(o,'ассистент');
-    o.items.push({l:'За смены: '+a.shifts,v:Number(a.shift_pay)});
+    o.items.push({l:shiftTotalLabel(a,'За смены: '+a.shifts),v:Number(a.shift_pay)});
     o.items.push({l:'Фиксации: обычные '+a.fix_normal+' × '+money(Number(rt.fix_normal))+', рентген '+a.fix_xray+' × '+money(Number(rt.fix_xray)),v:Number(a.fix_pay)});
     adj(o,a)});
   (r.callcenter||[]).forEach(a=>{if(!Number(a.shifts||0)&&!(a.adj_items||[]).some(i=>!i.is_cancel&&!i.cancelled))return;const o=get(a);o.total+=Number(a.total||0);role(o,'колл-центр');
@@ -214,7 +214,8 @@ function salHtml(){
       if(tab==='adm'){
         h+='<div class="person"><div class="srow big"><span>'+esc(a.name)+'</span><b>'+money(Number(a.total))+'</b></div><small style="color:var(--mute)">Смен: '+a.shifts+'</small>'
           +'<details><summary>Расшифровка и дни</summary>'
-          +srow('Смен: '+a.shifts+' × '+money(Number(a.shift_rate)),money(Number(a.shift_pay)))
+          +srow(shiftTotalLabel(a,'Смен: '+a.shifts+' × '+money(Number(a.shift_rate))),money(Number(a.shift_pay)))
+          +shiftDayRows(a.days)
           +srow('Вал аптеки '+money(Number(a.pharm_val))+' × '+pct+'%',money(Number(a.pct_pay)))
           +(Number(a.late_hours)>0?srow('Задержка: '+a.late_hours+' ч × '+money(Number(rt.hour)),money(Number(a.late_pay))):'')
           +adjItems(a.adj_items)
@@ -222,7 +223,8 @@ function salHtml(){
       }else{
         h+='<div class="person"><div class="srow big"><span>'+esc(a.name)+'</span><b>'+money(Number(a.total))+'</b></div><small style="color:var(--mute)">'+esc(SAL_ROLE[a.role]||'')+' · смен: '+a.shifts+'</small>'
           +'<details><summary>Расшифровка и дни</summary>'
-          +srow('Смен: '+a.shifts,money(Number(a.shift_pay)))
+          +srow(shiftTotalLabel(a,'Смен: '+a.shifts),money(Number(a.shift_pay)))
+          +shiftDayRows(a.days)
           +srow('Фиксации: обычные '+a.fix_normal+' × '+money(Number(rt.fix_normal))+', рентген '+a.fix_xray+' × '+money(Number(rt.fix_xray)),money(Number(a.fix_pay)))
           +adjItems(a.adj_items)
           +(a.days||[]).map(d=>'<div class="srow sub"><span>'+ruDate(d.date)+' · '+esc(brTitle(d.branch))+'</span><b>'+d.fix_normal+' + '+d.fix_xray+' рентген</b></div>').join('')+'</details></div>';
@@ -240,15 +242,24 @@ function salHtml(){
     h+='<div class="person"'+(i.cancelled?' style="opacity:.55"':'')+'><div class="srow"><span><b'+(i.cancelled?' style="text-decoration:line-through"':'')+'>'+esc(i.name)+'</b><br><small>'+esc(SAL_KIND[i.kind]||i.kind)+' · '+ruDate(i.date)+(i.comment?' · '+esc(i.comment):'')+'</small></span><b>'+sgn(Number(i.amount))+'</b></div>'
       +(i.cancelled?'<small>отменено</small>':'<button class="btn sec small" style="margin-top:6px" data-act="salcancel" data-id="'+i.id+'">Отменить</button>')+'</div>';
   });
-  h+='<p class="hint">Расчёт по последним версиям отчётов, без тестового филиала. Задержка: первый час с 21:35, дальше каждый час в :35. Проценты и доплаты выплачиваются за полмесяца.</p>';
+  h+='<p class="hint">Расчёт по последним версиям отчётов, без тестового филиала. '+(r.to>='2026-12-01'?'С 1 декабря приход и уход округляются до часа с порогом 35 минут. ':'Задержка: первый час с 21:35, дальше каждый час в :35. ')+'Проценты и доплаты выплачиваются за полмесяца.</p>';
   if(al.length)h+='<button class="btn sec small" data-act="salcopy">Скопировать список</button>';
   return h+'</div>';
 }
 
 /* ====== Мои начисления: часть «Администратор» по дням (ev_my_salary, только владелец токена) ====== */
+function hasShiftHours(day){return day.shift_hours!=null&&day.shift_pay!=null}
+function shiftTotalLabel(person,legacy){
+  return (person.days||[]).some(hasShiftHours)?'Оплата смен · '+Number(person.shifts||0):legacy;
+}
+function shiftDayRows(days){
+  return (days||[]).filter(hasShiftHours).map(d=>'<div class="srow sub"><span>'+ruDate(d.date)+' · '+esc(brTitle(d.branch))+' · '+Number(d.shift_hours)+' ч</span><b>'+money(Number(d.shift_pay))+'</b></div>').join('');
+}
 function admDaysHtml(r){
   if(!r||!(r.days||[]).length)return '';
-  return '<div style="margin-top:6px"><small style="color:var(--mute)">По дням</small>'+(r.days||[]).map(d=>{const dp=Number(r.shift_rate)+Math.round(Number(d.pharm)*Number(r.pharm_pct)*100)/100+Number(d.late_hours||0)*Number(r.shift_rate)/12;
+  return '<div style="margin-top:6px"><small style="color:var(--mute)">По дням</small>'+(r.days||[]).map(d=>{
+    if(hasShiftHours(d))return shiftDayRows([d]);
+    const dp=Number(r.shift_rate)+Math.round(Number(d.pharm)*Number(r.pharm_pct)*100)/100+Number(d.late_hours||0)*Number(r.shift_rate)/12;
     return '<div class="srow sub"><span>'+ruDate(d.date)+' · '+esc(brTitle(d.branch))+'<br><small style="color:var(--mute)">смена '+money(Number(r.shift_rate))+' + '+(Math.round(Number(r.pharm_pct)*10000)/100)+'% от аптеки '+money(Number(d.pharm))+(Number(d.late_hours)>0?' + переработка '+d.late_hours+' ч':'')+'</small></span><b>'+money(dp)+'</b></div>'}).join('')+'</div>';
 }
 /* ====== Моя работа (врач/курьер, с 1.46): вал по дням и начисления по периодам; ev_my_work по токену ====== */
@@ -352,7 +363,7 @@ function workHtml(){
       +(Number(o.pharm_pay)?'<div class="srow sub"><span>процент с аптеки</span><b>'+money(Number(o.pharm_pay))+'</b></div>':'')
       +(Number(o.late_pay)?'<div class="srow sub"><span>переработка</span><b>'+money(Number(o.late_pay))+'</b></div>':'')
       +(k==='callcenter'&&Number(o.pct_pay)?'<div class="srow sub"><span>процент (пул)</span><b>'+money(Number(o.pct_pay))+'</b></div>':'')
-      +(k==='admin'?admDaysHtml(S.wkAdm):'')
+      +(k==='admin'?(S.wkAdm?admDaysHtml(S.wkAdm):shiftDayRows(o.shift_days)):k==='assistant'?shiftDayRows(o.shift_days):'')
       +(k==='callcenter'?'<button class="btn sec small" style="margin-top:8px" data-act="go" data-v="cc">Мои смены и отметки</button>':'')
       +(Number(o.fix_pay)?'<div class="srow sub"><span>фиксации</span><b>'+money(Number(o.fix_pay))+'</b></div>':'')+'</div>';
   });
@@ -688,10 +699,10 @@ function pplWhyRows(x){
   const row=(l,v,sub)=>'<div class="srow'+(sub?' sub':'')+'"><span>'+l+'</span><b>'+v+'</b></div>',rt=sal.rates||{};let h='';
   const adjRows=items=>(items||[]).filter(i=>!i.is_cancel&&!i.cancelled).map(i=>row(esc(/^Перенос разницы/i.test(i.comment||'')?'Перенос разницы':i.kind==='other'&&N(i.amount)>0?'Корректировка':(SAL_KIND[i.kind]||i.kind))+' · '+ruDate(i.date).slice(0,5)+(i.comment?'<br><small style="color:var(--mute)">'+esc(i.comment)+'</small>':''),sgn(N(i.amount)),true)).join('');
   const a=(sal.admins||[]).find(z=>String(z.id)===id);
-  if(a){h+='<h4 style="margin:10px 0 4px">Администратор</h4>'+row('Смены '+a.shifts+' × '+money(N(a.shift_rate)),money(N(a.shift_pay)))
+  if(a){h+='<h4 style="margin:10px 0 4px">Администратор</h4>'+row(shiftTotalLabel(a,'Смены '+a.shifts+' × '+money(N(a.shift_rate))),money(N(a.shift_pay)))+shiftDayRows(a.days)
     +row(Math.round(N(a.pct)*10000)/100+' % с аптеки (вал '+money(N(a.pharm_val))+')',money(N(a.pct_pay)))+(N(a.late_pay)?row('Переработка '+a.late_hours+' ч',money(N(a.late_pay))):'')+adjRows(a.adj_items)}
   const s=(sal.assistants||[]).find(z=>String(z.id)===id);
-  if(s){h+='<h4 style="margin:10px 0 4px">Ассистент</h4>'+row('Смены '+s.shifts,money(N(s.shift_pay)))
+  if(s){h+='<h4 style="margin:10px 0 4px">Ассистент</h4>'+row(shiftTotalLabel(s,'Смены '+s.shifts),money(N(s.shift_pay)))+shiftDayRows(s.days)
     +((N(s.fix_normal)||N(s.fix_xray))?row('Фиксации: обычные '+N(s.fix_normal)+' × '+money(N(rt.fix_normal))+', рентген '+N(s.fix_xray)+' × '+money(N(rt.fix_xray)),money(N(s.fix_pay))):'')+adjRows(s.adj_items)}
   const c=(sal.callcenter||[]).find(z=>String(z.id)===id);
   if(c){h+='<h4 style="margin:10px 0 4px">Колл-центр</h4>'+row('Смены '+c.shifts+' × '+money(N(c.shift_rate)),money(N(c.shift_pay)))+row('Доля фонда от вала клиник',money(N(c.pct_pay)))+adjRows(c.adj_items)}
@@ -718,17 +729,17 @@ function pplShiftsHtml(x){
   const sal=S.pplSh.sal,rev=S.pplSh.rev,id=String(x.id),rows=[];
   const who=(b,d)=>{const q=((rev&&rev.reports)||[]).find(z=>String(z.branch)===String(b)&&String(z.date)===String(d));return q?q.by:''};
   const rate=(sal&&sal.rates)||{};
-  ((sal&&sal.admins)||[]).filter(a=>String(a.id)===id).forEach(a=>(a.days||[]).forEach(d=>rows.push({date:d.date,branch:d.branch,role:'Администратор',rate:a.shift_rate,by:who(d.branch,d.date)})));
-  ((sal&&sal.assistants)||[]).filter(a=>String(a.id)===id).forEach(a=>(a.days||[]).forEach(d=>rows.push({date:d.date,branch:d.branch,role:d.role==='assistant_tech'?'Техн. ассистент':'Клин. ассистент',rate:d.rate,by:who(d.branch,d.date),fix:(Number(d.fix_normal)||0)+(Number(d.fix_xray)||0)})));
+  ((sal&&sal.admins)||[]).filter(a=>String(a.id)===id).forEach(a=>(a.days||[]).forEach(d=>rows.push({date:d.date,branch:d.branch,role:'Администратор',rate:d.shift_pay??a.shift_rate,hours:d.shift_hours,by:who(d.branch,d.date)})));
+  ((sal&&sal.assistants)||[]).filter(a=>String(a.id)===id).forEach(a=>(a.days||[]).forEach(d=>rows.push({date:d.date,branch:d.branch,role:d.role==='assistant_tech'?'Техн. ассистент':'Клин. ассистент',rate:d.shift_pay??d.rate,hours:d.shift_hours,by:who(d.branch,d.date),fix:(Number(d.fix_normal)||0)+(Number(d.fix_xray)||0)})));
   ((sal&&sal.callcenter)||[]).filter(a=>String(a.id)===id).forEach(a=>(a.days||[]).forEach(d=>rows.push({date:d.date,branch:'',role:'Колл-центр',rate:d.pay,by:'отметка в смене'})));
   ((rev&&rev.reports)||[]).forEach(q=>(q.doctors||[]).forEach(dd=>{if(String(dd.name||'').trim()===String(x.name||'').trim())rows.push({date:q.date,branch:q.branch,role:'Врач',rate:null,by:q.by,val:dd.val})}));
   rows.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.branch).localeCompare(String(b.branch)));
   let h='<div class="card"><h3 style="margin-top:2px">Смены по дням</h3>';
   if(!sal&&!rev)return h+'<p class="hint">Не удалось загрузить смены. Суммы выше от этого не меняются.</p></div>';
   if(!rows.length)return h+'<p class="hint">За период смен в отчётах нет.</p></div>';
-  h+=rows.map(z=>'<div class="srow"><span><b>'+ruDate(z.date).slice(0,5)+'</b> · '+esc(z.branch?brTitle(z.branch):'—')+' · '+esc(z.role)
+  h+=rows.map(z=>'<div class="srow"><span><b>'+ruDate(z.date).slice(0,5)+'</b> · '+esc(z.branch?brTitle(z.branch):'—')+' · '+esc(z.role)+(z.hours!=null?' · '+Number(z.hours)+' ч':'')
     +'<br><small style="color:var(--mute)">'+(z.by?'внёс: '+esc(z.by):'')+(z.fix?' · фиксаций '+z.fix:'')+(z.val!=null?' · вал '+money(Number(z.val)):'')+'</small></span><b>'+(z.rate!=null?money(Number(z.rate)):'')+'</b></div>').join('');
-  return h+'<p class="hint" style="margin:6px 0 0">Смен: '+rows.length+'. Ставка — за смену; у врача начисление считает Vetmanager.</p></div>';
+  return h+'<p class="hint" style="margin:6px 0 0">Смен: '+rows.length+'. '+(rows.some(z=>z.hours!=null)?'Справа — оплата за день. ':'Ставка — за смену. ')+'Начисления врачей рассчитывает Vetmanager.</p></div>';
 }
 /* 2.0 §15: переключатель «Люди | Выплата» в шапке */
 function pplSwitchHtml(cur){return '<div class="chips" style="margin:8px 0"><button class="chip'+(cur==='ppl'?' on':'')+'" data-act="'+(cur==='ppl'?'noop':'pplpayout')+'">Люди</button><button class="chip'+(cur==='pay'?' on':'')+'" data-act="'+(cur==='pay'?'noop':'pplpayout')+'">Выплата</button></div>'}
