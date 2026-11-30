@@ -3,7 +3,8 @@
 const CFG={
   url:window.STAGE1.url,
   key:window.STAGE1?.key||'',
-  tol:10,                // допустимая погрешность включительно, ₽
+  tol:10,
+  debtRuleFrom:'2026-11-29', // L39: с этой даты «Клиника общая» = все счета дня как в Vetmanager, вместе с неоплаченным                // допустимая погрешность включительно, ₽
   appVer:'2.0.21'
 };
 const BRANCHES=[
