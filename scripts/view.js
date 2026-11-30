@@ -617,7 +617,10 @@ document.addEventListener('click',async e=>{
     case'payclosesel':payCloseForm(Object.keys(S.paySel||{}).filter(k=>S.paySel[k]));break;
     case'payclosego':doPayClose();break;
     case'moneyrulesretry':loadMoneyRules();break;
-    case'moneyrulestopretry':syncPayMoneyRulesTop(true);break;
+    case'moneyrulestopretry':syncPayMoneyRulesTop('retry');break;
+    case'moneyrulestoptoggle':openMoneyRulesTop();break;
+    case'moneyrulespage':openMoneyRulesTop(Number(d.step));break;
+    case'moneyrulestopconfirm':syncPayMoneyRulesTop('confirm');break;
     case'paycard':payCard(d.id);break;
     case'payaddform':payAddForm(d.id);break;
     case'payaddgo':doPayAdd(d.id);break;

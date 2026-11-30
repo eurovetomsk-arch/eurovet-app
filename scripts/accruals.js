@@ -813,22 +813,70 @@ function moneyRulesHtml(r,retryAction='moneyrulesretry'){
 }
 function payMoneyRulesTopHtml(){
   if(!S.token||!isHead()||S.paySafe)return '';
-  const current=payMoneyRulesTop?.token===S.token?payMoneyRulesTop.html:moneyRulesLoading;
-  return '<section id="pay-money-rules-top" class="card" style="overflow-wrap:anywhere">'+current+'</section>';
+  return '<section id="pay-money-rules-top" aria-label="Правила денег">'+moneyRulesTopContent()+'</section>';
 }
-async function syncPayMoneyRulesTop(retry=false){
+const moneyRulesPageSize=5;
+function moneyRulesTopContent(){
+  const state=payMoneyRulesTop?.token===S.token?payMoneyRulesTop:null;
+  const r=state?.result;
+  if(!r)return '<div class="chk wait mrule-line" role="status">Проверяю правила денег…</div>';
+  if(!r.ok)return '<button class="chk wait mrule-line" data-act="moneyrulestopretry">Не удалось проверить правила денег — повторить</button>';
+  const red=r.differences.length>0, changed=r.lines.length>0;
+  if(!red&&!changed)return '<div class="chk ok mrule-line" role="status"><span aria-hidden="true">🟢</span>Правила денег не менялись</div>';
+  let html='<button class="chk '+(red?'bad':'warn')+' mrule-line" data-act="moneyrulestoptoggle" aria-expanded="'+state.open+'" aria-controls="mrule-details"><span aria-hidden="true">'+(red?'🔴':'🟡')+'</span>'
+    +'<span class="mrule-label">'+(red?'Изменилась сумма за прошлый период':'Изменились правила денег — посмотреть')+'</span></button>';
+  if(!state.open)return html;
+  html+='<div class="card mrule-details" id="mrule-details">';
+  const amount=value=>value==null?'—':money(Number(value));
+  if(red)html+='<ul>'+r.differences.map(x=>'<li>'+esc(x.person+' · было '+amount(x.issued)+' · стало '+amount(x.current))+'</li>').join('')+'</ul>';
+  if(changed){
+    const start=state.page*moneyRulesPageSize, last=Math.min(start+moneyRulesPageSize,r.lines.length);
+    html+='<ul class="mrule-list">'+r.lines.slice(start,last).map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>';
+    if(r.lines.length>moneyRulesPageSize)html+='<div class="mrule-pages"><button class="btn sec small" data-act="moneyrulespage" data-step="-1"'+(start===0?' disabled':'')+'>Назад</button><span>'+String(start+1)+'–'+last+' из '+r.lines.length+'</span><button class="btn sec small" data-act="moneyrulespage" data-step="1"'+(last===r.lines.length?' disabled':'')+'>Дальше</button></div>';
+    html+='<button class="btn" data-act="moneyrulestopconfirm"'+(state.busy?' disabled':'')+'>Понятно, подтверждаю</button>';
+  }
+  if(state.confirmError)html+='<p class="hint" role="status">Не удалось сохранить подтверждение. Повторите.</p>';
+  return html+'</div>';
+}
+function paintMoneyRulesTop(){
+  stableHtml(document.getElementById('pay-money-rules-top'),moneyRulesTopContent());
+}
+function openMoneyRulesTop(step){
+  const state=payMoneyRulesTop;
+  if(!state?.result?.ok)return;
+  if(step)state.page=Math.max(0,Math.min(state.page+step,Math.ceil(state.result.lines.length/moneyRulesPageSize)-1));
+  else state.open=!state.open;
+  paintMoneyRulesTop();
+}
+async function syncPayMoneyRulesTop(action='load'){
   const el=document.getElementById('pay-money-rules-top');
   if(!el||!S.token||!isHead()){payMoneyRulesTop=null;return}
-  if(!retry&&payMoneyRulesTop?.token===S.token)return;
-  const state={token:S.token,html:moneyRulesLoading};
+  const current=payMoneyRulesTop?.token===S.token?payMoneyRulesTop:null;
+  const confirm=action==='confirm';
+  if(current?.busy)return;
+  if(confirm&&!current?.result?.lines?.length)return;
+  if(action==='load'&&current&&(!current.result?.next_start||current.result.next_start>omskToday()))return;
+  const state=current||{token:S.token,open:false,page:0,result:null};
+  state.busy=true;
+  state.confirmError=false;
   payMoneyRulesTop=state;
-  stableHtml(el,state.html);
-  let result=null;
-  try{result=await rpc('ev_money_rules_changes',{p_token:state.token},8000)}catch(e){}
+  paintMoneyRulesTop();
+  let result;
+  const body={p_token:state.token};
+  if(confirm)body.p_seen=state.result.snapshot;
+  try{result=await rpc('ev_money_rules_top',body,8000)}catch(e){}
   if(payMoneyRulesTop!==state||S.token!==state.token||!isHead())return;
-  state.html=moneyRulesHtml(result,'moneyrulestopretry');
-  stableHtml(document.getElementById('pay-money-rules-top'),state.html);
+  state.busy=false;
+  if(result?.ok&&Array.isArray(result.lines)&&Array.isArray(result.differences)){
+    if(state.result?.snapshot!==result.snapshot)state.page=0;
+    if(state.result?.period_start!==result.period_start||(!result.lines.length&&!result.differences.length))state.open=false;
+    state.result=result;
+  }else if(confirm)state.confirmError=true;
+  else state.result={ok:false};
+  paintMoneyRulesTop();
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPayMoneyRulesTop('refresh')});
+setInterval(()=>{if(!document.hidden)syncPayMoneyRulesTop()},30000);
 async function loadMoneyRules(){
   const el=document.getElementById('pay-money-rules'), token=S.token;
   if(!el)return;

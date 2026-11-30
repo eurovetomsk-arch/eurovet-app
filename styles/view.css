@@ -52,6 +52,15 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 .chk.bad{background:var(--badbg);color:var(--bad)}
 .chk.wait{background:var(--tile);color:var(--mute)}
 .chk.warn{background:var(--warnbg);color:var(--warn)}
+#pay-money-rules-top{margin:0 0 12px;overflow-wrap:anywhere}
+#pay-money-rules-top .mrule-line{display:flex;gap:7px;width:100%;min-height:44px;align-items:center;text-align:left;margin:0;padding:8px 10px;border:1px solid transparent;font:700 14px/1.25 system-ui,sans-serif}
+@media(max-width:360px){#pay-money-rules-top .mrule-line{gap:5px;padding-inline:7px;font-size:12px}}
+#pay-money-rules-top .mrule-label{white-space:nowrap}
+#pay-money-rules-top button.mrule-line{cursor:pointer}
+#pay-money-rules-top .mrule-details{margin:6px 0 0}
+#pay-money-rules-top ul{padding-left:18px;margin:0 0 12px;font-size:14px}
+#pay-money-rules-top li+li{margin-top:6px}
+#pay-money-rules-top .mrule-pages{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0 0 12px;font-size:13px}
 .card.pay.demo{outline:2px dashed var(--warn);outline-offset:-2px}.paysum{font-weight:700;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}.paytot{border-top:1px solid var(--line);margin-top:6px;padding-top:8px}.paydet>summary{cursor:pointer;font-weight:600;margin:10px 0;color:var(--mute)}.paybl{padding:6px 0 8px;border-top:1px solid var(--line)}.paybl:first-of-type{border-top:0}
 .person.pc .pcrow{display:block}.pc .topay{margin:10px 0 6px;padding:10px 12px;border-radius:12px;background:var(--warnbg);border:2px solid var(--warn);display:flex;justify-content:space-between;align-items:baseline;gap:8px}.pc .topay span{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--warn)}.pc .topay b{font-size:26px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}.pc .topay.zero{background:var(--okbg);border-color:var(--ok)}.pc .topay.zero span{color:var(--ok)}.pc .topay.zero b{font-size:18px;color:var(--ok)}.pc .topay.over{background:var(--badbg);border-color:var(--bad)}.pc .topay.over span,.pc .topay.over b{color:var(--bad)}.pc .two{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--mute);padding:0 2px}.pc .two b{font-weight:500;color:var(--mute);font-variant-numeric:tabular-nums}@media(min-width:700px){.person.pc .pcrow{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center}.pc .topay{margin:0;min-width:300px}}
 .srow{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:14px}.srow b{font-variant-numeric:tabular-nums;white-space:nowrap}.srow.big{font-size:17px;padding:4px 0}.srow.sub{font-size:13px;color:var(--mute)}details summary{font-size:13px;color:var(--mute);padding:6px 0;cursor:pointer}.ov .card h3{margin:14px 0 4px;font-size:16px}
