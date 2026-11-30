@@ -87,6 +87,7 @@ function render(){
   else if(S.view==='an')html=analyticsHtml();
   else if(S.view==='card')html=cardHtml();
   stableHtml(app,html,true);
+  syncPayMoneyRulesTop();
   if(S.view==='form'){if(!S.nosub)updateChecks();roLock()}
   if(S.person&&['branch','ctl','rev','sal','cc','work','pay','sched','prepare','vac','med','dose','an','card'].includes(S.view))barHtml=navHtml();
   stableBottomBar(bar,barHtml);
@@ -616,6 +617,7 @@ document.addEventListener('click',async e=>{
     case'payclosesel':payCloseForm(Object.keys(S.paySel||{}).filter(k=>S.paySel[k]));break;
     case'payclosego':doPayClose();break;
     case'moneyrulesretry':loadMoneyRules();break;
+    case'moneyrulestopretry':syncPayMoneyRulesTop(true);break;
     case'paycard':payCard(d.id);break;
     case'payaddform':payAddForm(d.id);break;
     case'payaddgo':doPayAdd(d.id);break;

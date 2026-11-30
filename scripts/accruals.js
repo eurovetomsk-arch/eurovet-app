@@ -540,12 +540,13 @@ function payHtml(){
   const chip=(l,a,b)=>'<button class="chip'+((!mu&&f===a&&t===b)?' on':'')+'" data-act="payper" data-from="'+a+'" data-to="'+b+'">'+l+'</button>';
   const pers=payPeriods(today),lastP=pers.length-1;
   const chips=pers.slice().reverse().slice(0,8).map((q,i)=>chip(i===0?'Этот период':i===1?'Прошлый период':ruDate(q[0]).slice(0,5)+' — '+ruDate(q[1]).slice(0,5),q[0],q[1])).join('');
-  if(S.pplMode&&uiNew())return pplHtml();
+  const moneyRules=payMoneyRulesTopHtml();
+  if(S.pplMode&&uiNew())return (moneyRules?'<h1 class="screen-title">Зарплата</h1>'+moneyRules:'')+pplHtml();
   const pi=pers.findIndex(q=>q[0]===f&&q[1]===t),prev=pi>0?pers[pi-1]:null,next=pi>=0&&pi<lastP?pers[pi+1]:null;
   const newPayHead=uiNew()&&!S.paySafe&&!mu
     ?'<h1 class="screen-title">Зарплата за '+perLabel(f,t).replace(/\s+\d{4}$/,'')+'</h1><div class="pay-period-switch"><button class="btn sec small" data-act="payper"'+(prev?' data-from="'+prev[0]+'" data-to="'+prev[1]+'"':' disabled')+'>‹ прошлый</button><span aria-hidden="true">|</span><button class="btn sec small" data-act="payper"'+(next?' data-from="'+next[0]+'" data-to="'+next[1]+'"':' disabled')+'>следующий ›</button></div>'
     :'';
-  let h=(isHead()&&uiNew()&&!S.paySafe&&!mu?'<div class="card">'+pplSwitchHtml('pay')+'</div>':'')+newPayHead+'<div class="card">'+(uiNew()?'':'<button class="btn sec small" data-act="go" data-v="branch" style="margin:0 0 10px">← На главную</button>')+(newPayHead?'':'<h2>'+(S.paySafe&&uiNew()?'Сейф':uiNew()?'Зарплата':'Ведомость')+'</h2>')+(newPayHead?'':'<div class="chips">'+chips+'</div>')+'<div class="chips"><button class="chip'+((mu||S.payDates)?' on':'')+'" data-act="paydates">'+(newPayHead?'Другой период ▾':'Даты ▾')+'</button></div>'
+  let h=moneyRules+(isHead()&&uiNew()&&!S.paySafe&&!mu?'<div class="card">'+pplSwitchHtml('pay')+'</div>':'')+newPayHead+'<div class="card">'+(uiNew()?'':'<button class="btn sec small" data-act="go" data-v="branch" style="margin:0 0 10px">← На главную</button>')+(newPayHead?'':'<h2>'+(S.paySafe&&uiNew()?'Сейф':uiNew()?'Зарплата':'Ведомость')+'</h2>')+(newPayHead?'':'<div class="chips">'+chips+'</div>')+'<div class="chips"><button class="chip'+((mu||S.payDates)?' on':'')+'" data-act="paydates">'+(newPayHead?'Другой период ▾':'Даты ▾')+'</button></div>'
     +(S.payDates?'<div style="display:flex;gap:8px;align-items:flex-end;margin:6px 0"><label class="f" style="flex:1;min-width:0;margin:0"><span>С</span><input id="pdf" type="date" min="'+PAY_START+'" value="'+esc(f)+'"></label><label class="f" style="flex:1;min-width:0;margin:0"><span>По</span><input id="pdt" type="date" min="'+PAY_START+'" value="'+esc(t)+'"></label><button class="btn small" data-act="paydatesgo">Показать</button></div>':'')
     +(newPayHead&&!S.payDates&&!mu?'':'<p class="hint" style="margin:6px 0">'+ruDate(f)+' — '+ruDate(t))+(newPayHead&&!S.payDates&&!mu?'':'')+(mu?' · несколько периодов, только просмотр: «Рассчитан», выплаты и авансы вносятся по одному периоду':'')+(newPayHead&&!S.payDates&&!mu?'':'</p>')+(ps<PAY_START&&pers.length<2?'<p class="hint" style="margin:0">Учёт в приложении идёт с 16.10.2026; прошлый период появится после 1.11.</p>':'')+'</div>';
   if(S.paySafe&&uiNew())return h+safeBody();
@@ -772,6 +773,8 @@ function pplHtml(){
 const PAY_ERR={forbidden:'Нет доступа',session:'Сессия закончилась, войдите заново',input:'Проверьте данные',closed:'Сотрудник уже рассчитан за этот период: сначала снимите отметку',period_open:'Период ещё не закончился: рассчитать можно после его конца',already:'Уже рассчитан',not_in_statement:'Нет в ведомости',over_debt:'Сумма больше долга',not_found:'Не найдено'};
 const payRow=id=>((S.pay&&S.pay.rows)||[]).find(z=>String(z.id)===String(id));
 const moneyRulesDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Omsk',day:'2-digit',month:'2-digit'});
+const moneyRulesLoading='<h3>Что изменилось в правилах денег</h3><p class="hint" role="status">Проверяю…</p>';
+let payMoneyRulesTop=null;
 function moneyRulesValue(row,v){
   if(v==null)return '—';
   let result='';
@@ -783,9 +786,9 @@ function moneyRulesValue(row,v){
   if(v.valid_to)result+=' · по '+ruDate(v.valid_to).slice(0,5);
   return result+(v.note?' · '+v.note:'');
 }
-function moneyRulesHtml(r){
+function moneyRulesHtml(r,retryAction='moneyrulesretry'){
   if(!r||!r.ok||!Array.isArray(r.formulas)||!Array.isArray(r.data)||!r.past||!Array.isArray(r.past.differences)){
-    return '<h3>Что изменилось в правилах денег</h3><div class="chk bad" role="status"><i>!</i><div>Не удалось загрузить журнал или сверить прошлый период.</div></div><button class="btn sec small" data-act="moneyrulesretry">Повторить</button>';
+    return '<h3>Что изменилось в правилах денег</h3><div class="chk bad" role="status"><i>!</i><div>Не удалось загрузить журнал или сверить прошлый период.</div></div><button class="btn sec small" data-act="'+retryAction+'">Повторить</button>';
   }
   const date=at=>moneyRulesDate.format(new Date(at));
   const period=r.past.from&&r.past.to?ruDate(r.past.from).slice(0,5)+'–'+ruDate(r.past.to).slice(0,5):'';
@@ -808,12 +811,30 @@ function moneyRulesHtml(r){
   if(r.partial_history)h+='<p class="hint">Журнал ставок и доплат действует с '+esc(ruDate(r.journal_day).slice(0,5))+'. За более ранние дни показаны подтверждённые изменения.</p>';
   return h;
 }
+function payMoneyRulesTopHtml(){
+  if(!S.token||!isHead()||S.paySafe)return '';
+  const current=payMoneyRulesTop?.token===S.token?payMoneyRulesTop.html:moneyRulesLoading;
+  return '<section id="pay-money-rules-top" class="card" style="overflow-wrap:anywhere">'+current+'</section>';
+}
+async function syncPayMoneyRulesTop(retry=false){
+  const el=document.getElementById('pay-money-rules-top');
+  if(!el||!S.token||!isHead()){payMoneyRulesTop=null;return}
+  if(!retry&&payMoneyRulesTop?.token===S.token)return;
+  const state={token:S.token,html:moneyRulesLoading};
+  payMoneyRulesTop=state;
+  stableHtml(el,state.html);
+  let result=null;
+  try{result=await rpc('ev_money_rules_changes',{p_token:state.token},8000)}catch(e){}
+  if(payMoneyRulesTop!==state||S.token!==state.token||!isHead())return;
+  state.html=moneyRulesHtml(result,'moneyrulestopretry');
+  stableHtml(document.getElementById('pay-money-rules-top'),state.html);
+}
 async function loadMoneyRules(){
   const el=document.getElementById('pay-money-rules'), token=S.token;
   if(!el)return;
   const request={};
   el.moneyRulesRequest=request;
-  el.innerHTML='<h3>Что изменилось в правилах денег</h3><p class="hint" role="status">Проверяю…</p>';
+  el.innerHTML=moneyRulesLoading;
   let html;
   try{html=moneyRulesHtml(await rpc('ev_money_rules_changes',{p_token:token},8000))}
   catch(e){html=moneyRulesHtml(null)}
