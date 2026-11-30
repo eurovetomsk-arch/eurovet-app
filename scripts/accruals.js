@@ -771,6 +771,54 @@ function pplHtml(){
 }
 const PAY_ERR={forbidden:'Нет доступа',session:'Сессия закончилась, войдите заново',input:'Проверьте данные',closed:'Сотрудник уже рассчитан за этот период: сначала снимите отметку',period_open:'Период ещё не закончился: рассчитать можно после его конца',already:'Уже рассчитан',not_in_statement:'Нет в ведомости',over_debt:'Сумма больше долга',not_found:'Не найдено'};
 const payRow=id=>((S.pay&&S.pay.rows)||[]).find(z=>String(z.id)===String(id));
+const moneyRulesDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Omsk',day:'2-digit',month:'2-digit'});
+function moneyRulesValue(row,v){
+  if(v==null)return '—';
+  let result='';
+  if(row.kind==='ev_payroll_redirect')result=v.recipient||'—';
+  else if(v.code==='admin_pharmacy_pct')result=(Math.round(Number(v.amount)*10000)/100)+'%';
+  else if(v.code==='overtime_threshold_min')result=Number(v.amount)+' мин';
+  else result=v.amount==null?'—':money(Number(v.amount));
+  if(v.second!=null)result='I период '+result+' · II период '+money(Number(v.second));
+  if(v.valid_to)result+=' · по '+ruDate(v.valid_to).slice(0,5);
+  return result+(v.note?' · '+v.note:'');
+}
+function moneyRulesHtml(r){
+  if(!r||!r.ok||!Array.isArray(r.formulas)||!Array.isArray(r.data)||!r.past||!Array.isArray(r.past.differences)){
+    return '<h3>Что изменилось в правилах денег</h3><div class="chk bad" role="status"><i>!</i><div>Не удалось загрузить журнал или сверить прошлый период.</div></div><button class="btn sec small" data-act="moneyrulesretry">Повторить</button>';
+  }
+  const date=at=>moneyRulesDate.format(new Date(at));
+  const period=r.past.from&&r.past.to?ruDate(r.past.from).slice(0,5)+'–'+ruDate(r.past.to).slice(0,5):'';
+  let h='<h3>Что изменилось в правилах денег с '+esc(ruDate(r.since_day).slice(0,5))+'</h3>';
+  if(r.past.status==='ok'&&!r.formulas.length&&!r.data.length&&!r.partial_history){
+    return h+'<div class="chk ok" role="status"><i>✓</i><div>Правила не менялись, прошлый период совпал до копейки</div></div>';
+  }
+  if(r.past.status==='different'){
+    h+='<div class="chk bad" role="status"><i>!</i><div><b>Расхождение за '+esc(period)+'</b>';
+    const amt=v=>v==null?'—':money(Number(v));
+    for(const x of r.past.differences){
+      h+='<div>'+esc(x.person)+' · при выдаче '+amt(x.issued)+' · сейчас '+amt(x.current)+' · разница '+(x.difference==null?'—':sgn(Number(x.difference)))+'</div>';
+    }
+    h+='</div></div>';
+  }else if(r.past.status==='ok')h+='<p class="hint">Период '+esc(period)+' совпал до копейки.</p>';
+  else if(r.past.status==='no_period')h+='<p class="hint">Выданного периода для сверки пока нет.</p>';
+  if(r.formulas.length)h+='<h4>Формулы</h4><ul>'+r.formulas.map(x=>'<li>'+esc(date(x.at)+' · '+x.object+' · '+x.actor)+'</li>').join('')+'</ul>';
+  if(r.data.length)h+='<h4>Ставки и доплаты</h4><ul>'+r.data.map(x=>'<li><b>'+esc(x.label)+'</b> · '+esc(moneyRulesValue(x,x.before)+' → '+moneyRulesValue(x,x.after))
+    +(x.effective?' · с '+esc(ruDate(x.effective).slice(0,5)):'')+' · '+esc('внесено '+date(x.at)+' · '+x.actor)+'</li>').join('')+'</ul>';
+  if(r.partial_history)h+='<p class="hint">Журнал ставок и доплат действует с '+esc(ruDate(r.journal_day).slice(0,5))+'. За более ранние дни показаны подтверждённые изменения.</p>';
+  return h;
+}
+async function loadMoneyRules(){
+  const el=document.getElementById('pay-money-rules'), token=S.token;
+  if(!el)return;
+  const request={};
+  el.moneyRulesRequest=request;
+  el.innerHTML='<h3>Что изменилось в правилах денег</h3><p class="hint" role="status">Проверяю…</p>';
+  let html;
+  try{html=moneyRulesHtml(await rpc('ev_money_rules_changes',{p_token:token},8000))}
+  catch(e){html=moneyRulesHtml(null)}
+  if(el.isConnected&&el.moneyRulesRequest===request&&S.token===token)el.innerHTML=html;
+}
 function payCloseForm(ids){
   ids=ids.filter(i=>payRow(i));if(!ids.length){toast('Никто не выбран');return}
   S.payUid=uid();
@@ -779,7 +827,9 @@ function payCloseForm(ids){
       +'<label class="f"><span>Выплачиваю сейчас, ₽</span><input class="pcash" data-pid="'+x.id+'" data-to="'+Number(x.to_pay)+'" data-paid="'+Number(x.paid)+'" data-acc="'+Number(x.accrued)+'" inputmode="decimal" value="'+def+'"></label>'
       +'<div class="srow sub"><span>разница по периоду</span><b class="pdiff">'+sgn(Math.round((Number(x.paid)+def-Number(x.accrued))*100)/100)+'</b></div></div>'}).join('');
   overlay('<h2>Рассчитан за период</h2><p class="hint">'+ruDate(S.payFrom)+' — '+ruDate(S.payTo)+'. Укажите сумму текущей выплаты (0, если уже всё выплачено). Разница с начисленным запишется автоматически; сотрудник её не видит.</p>'+rows
+    +'<section id="pay-money-rules" class="card" style="overflow-wrap:anywhere"></section>'
     +'<button class="btn" data-act="payclosego" style="margin-top:8px">Отметить: рассчитан</button><button class="btn sec" style="margin-top:8px" data-act="paycardback">Назад</button>');
+  loadMoneyRules();
   document.querySelectorAll('.pcash').forEach(el=>el.addEventListener('input',()=>{const v=num(el.value)||0,d=Math.round((Number(el.dataset.paid)+v-Number(el.dataset.acc))*100)/100;const o=el.closest('.person').querySelector('.pdiff');if(o)o.textContent=sgn(d)}));
 }
 async function doPayClose(){
