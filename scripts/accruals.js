@@ -1373,7 +1373,7 @@ function muMatchBank(rows,idx){
     return o;
   });
 }
-/* Сервер возвращает только открытые периоды с готовыми начислениями. Дата платежа лишь отсекает будущие. */
+/* Дата платежа исключает периоды, которые к ней ещё не начались. */
 function muEligiblePeriods(payDate,periods){
   return(periods||[]).map(p=>Array.isArray(p)?{from:p[0],to:p[1]}:p)
     .filter(p=>p&&p.from&&p.to&&p.from<=payDate)
@@ -1384,7 +1384,7 @@ function muDefaultPeriod(payDate,periods){return muEligiblePeriods(payDate,perio
 function muBankPayDate(b){const dates=(b&&b.rows||[]).map(r=>r.date).filter(Boolean).sort();return dates.length?dates[dates.length-1]:omskToday()}
 function muSyncBankPeriod(){
   const b=S.mu&&S.mu.bank;if(!b)return;
-  b.openPeriods=muEligiblePeriods(muBankPayDate(b),(S.mu.batches||{}).periods);
+  b.openPeriods=muEligiblePeriods(muBankPayDate(b),(S.mu.batches||{}).bank_periods);
   if(!b.period||!b.openPeriods.some(p=>p[0]===b.period[0]&&p[1]===b.period[1]))b.period=b.openPeriods[0]||null;
 }
 const muGuessBranch=n=>/маркс|marks/i.test(n)?'marksa':/перел|perel/i.test(n)?'pereleta':/70|октябр/i.test(n)?'70let':'';
@@ -1415,7 +1415,7 @@ function muHealthRows(h,nowMs,tt){tt=tt||(x=>x);
 const muAgeTxt=a=>a==null?'нет данных':a<1?'меньше часа назад':a<48?Math.round(a)+' ч назад':Math.round(a/24)+' дн назад';
 /*MU-PARSE-END*/
 const muF=n=>Number(n||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
-const MU_ERR={session:'Сессия закончилась. Войдите заново.',forbidden:'Раздел только для руководителя.',duplicate_file:'Этот файл уже загружен.',period_or_kind:'Период должен быть 1–15 или 16–конец месяца.',period_issued:'Период уже выдан. Выберите другой',period_not_ready:'Для периода ещё не загружены начисления трёх филиалов',period_future:'Период начинается позже даты платежа. Выберите другой',before_start:'Учёт в системе начинается с 16.10.2026.',row:'В файле есть сотрудник, которого нет в списке.',duplicate_person:'Один сотрудник дважды в файле.',branch:'Выберите филиал.',branch_already_loaded:'По этому филиалу и периоду файл уже загружен. Сначала отмените прежнюю загрузку.',input:'Файл не прошёл проверку.',pin_format:'PIN: ровно 6 цифр.',person:'Сотрудник не найден.'};
+const MU_ERR={session:'Сессия закончилась. Войдите заново.',forbidden:'Раздел только для руководителя.',duplicate_file:'Этот файл уже загружен.',period_or_kind:'Период должен быть 1–15 или 16–конец месяца.',period_issued:'Период уже выдан. Выберите другой',period:'Проверьте даты расчётного периода. Разница между датами не должна превышать 45 дней.',period_future:'Период начинается позже даты платежа. Выберите другой',before_start:'Учёт в системе начинается с 16.10.2026.',row:'В файле есть сотрудник, которого нет в списке.',duplicate_person:'Один сотрудник дважды в файле.',branch:'Выберите филиал.',branch_already_loaded:'По этому филиалу и периоду файл уже загружен. Сначала отмените прежнюю загрузку.',input:'Файл не прошёл проверку.',pin_format:'PIN: ровно 6 цифр.',person:'Сотрудник не найден.'};
 const muBrTitle=id=>(BRANCHES.find(b=>b.id===id)||{title:id||'—'}).title;
 function muLoadX(){
   if(window.XLSX)return Promise.resolve();
@@ -1512,7 +1512,7 @@ async function muLoadVacation(){
 async function muLoadBank(){
   if(S.mu&&S.mu.bankKind==='vacation')return muLoadVacation();
   const b=S.mu.bank;if(!b||S.mu.busy)return;
-  if(!b.period){toast('Нет открытого периода с готовыми начислениями',6000);return}
+  if(!b.period){toast('Нет открытого периода для этого платежа',6000);return}
   const ok=b.rows.filter(r=>!r.err);if(!ok.length)return;
   const miss=b.rows.filter(r=>r.err);
   const tot=muR2(ok.reduce((s,r)=>s+r.amount,0));
@@ -1719,7 +1719,7 @@ function muHtml(){
   });
   h+='</div>';
   /* B. банк */
-  h+='<div class="card"><h2>2. Выплаты из банка</h2><div class="srow big" style="margin:6px 0 2px"><span>Тип файла</span><b>'+(m.bankKind==='vacation'?'Отпускные':'Зарплата')+'</b></div><div class="chips" style="margin-bottom:8px"><button class="chip'+(m.bankKind!=='vacation'?' on':'')+'" data-act="bankkind" data-k="salary">Зарплата</button><button class="chip'+(m.bankKind==='vacation'?' on':'')+'" data-act="bankkind" data-k="vacation">Отпускные</button></div>'+(m.bankKind==='vacation'?'<p class="hint" style="margin:0 0 8px">Отпускные не вычитаются из зарплаты и не входят в «Выплачено». Период не нужен: привязываются к дате платежа из файла.</p>':'')+(m.bankKind==='vacation'?'<p class="hint">Файл переводов (реестр банка, 1С, txt или csv) с отпускными. Проверьте строки и даты платежа перед загрузкой.</p>':'<p class="hint">Файл переводов (реестр банка, 1С, txt или csv). Приложение показывает только открытые периоды с готовыми начислениями, начавшиеся не позже даты платежа. Если их несколько, сначала выбран самый ранний. Перед загрузкой обязательно проверьте и подтвердите период.</p>')
+  h+='<div class="card"><h2>2. Выплаты из банка</h2><div class="srow big" style="margin:6px 0 2px"><span>Тип файла</span><b>'+(m.bankKind==='vacation'?'Отпускные':'Зарплата')+'</b></div><div class="chips" style="margin-bottom:8px"><button class="chip'+(m.bankKind!=='vacation'?' on':'')+'" data-act="bankkind" data-k="salary">Зарплата</button><button class="chip'+(m.bankKind==='vacation'?' on':'')+'" data-act="bankkind" data-k="vacation">Отпускные</button></div>'+(m.bankKind==='vacation'?'<p class="hint" style="margin:0 0 8px">Отпускные не вычитаются из зарплаты и не входят в «Выплачено». Период не нужен: привязываются к дате платежа из файла.</p>':'')+(m.bankKind==='vacation'?'<p class="hint">Файл переводов (реестр банка, 1С, txt или csv) с отпускными. Проверьте строки и даты платежа перед загрузкой.</p>':'<p class="hint">Файл переводов (реестр банка, 1С, txt или csv). Выберите открытый период, который начался к дате платежа, и проверьте его перед загрузкой.</p>')
     +'<label class="btn sec" style="display:block;text-align:center;margin:6px 0">Выбрать файл<input type="file" class="mufile" data-k="bank" accept=".txt,.csv,.tsv,.xml,.1c,.dat,text/*" style="display:none"></label>';
   const bk=m.bank;
   if(bk){
@@ -1732,7 +1732,7 @@ function muHtml(){
       if(vac){h+='<div class="srow big" style="margin:10px 0"><span>Тип файла</span><b>Отпускные</b></div>'+(noDate?'<div class="chk bad"><i>!</i><div><b>В файле нет даты платежа у строк: '+noDate+'</b><br>Для отпускных дата обязательна: загрузка закрыта.</div></div>':'')}
       else if(bk.period)h+='<div class="srow big" style="margin:10px 0"><span>Период</span><b>'+ruDate(bk.period[0])+' — '+ruDate(bk.period[1])+'</b></div>'
         +'<label class="f"><span>Проверьте период</span><select id="mubper">'+sel.map(p=>'<option value="'+p[0]+'|'+p[1]+'"'+(p[0]===bk.period[0]?' selected':'')+'>'+ruDate(p[0])+' — '+ruDate(p[1])+'</option>').join('')+'</select></label>';
-      else if(!vac)h+='<div class="chk warn"><i>!</i><div><b>Нет открытого периода с готовыми начислениями</b><br>Сначала загрузите начисления врачей по трём филиалам. Уже выданные периоды в списке не показываются.</div></div>';
+      else if(!vac)h+='<div class="chk warn"><i>!</i><div><b>Нет открытого периода для этого платежа</b><br>Проверьте дату платежа в файле.</div></div>';
       h+='<div class="srow"><span>Распознано / итого</span><b>'+ok.length+' / '+muF(ok.reduce((s,r)=>s+r.amount,0))+' ₽</b></div>';
       h+='<details open><summary>Строки ('+bk.rows.length+')</summary>'+bk.rows.map(r=>{const pe=r.person_id?(m.people||[]).find(x=>x.id===r.person_id):null;return'<div class="srow sub"><span>'+esc(pe?pe.short_name:r.fio)+(r.date?' · '+ruDate(r.date):'')+(r.err?'<br><span style="color:var(--bad)">'+esc(r.err)+' — будет пропущена</span>':'')+'</span><b>'+(r.amount!=null?muF(r.amount):'—')+'</b></div>'}).join('')+'</details>';
       if(bk.issues.length)h+='<div style="color:var(--bad);margin-top:4px;font-size:13px">'+bk.issues.map(esc).join('<br>')+'</div>';
