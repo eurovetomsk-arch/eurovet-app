@@ -138,9 +138,14 @@ function cashHtml(){
     +'<p class="hint">Считаются только инкассации, которые вы подтвердили'+(c.balance!=null?', минус то, что вы отметили как взятое из сейфа.':'. Расходы и выдачи не вычитаются.')+'</p></div>';
 }
 function mrHtml(){return cashHtml()+mrHtml0()+lvHtml()}
+let transitRead=0;
 async function loadTransit(branch,date){
-  if(!S.token)return;
-  try{const r=await rpc('ev_collection_transit_list',{p_token:S.token,p_branch:branch||null,p_date:date||omskToday()},8000);if(r&&r.ok){S.transit=r;if(S.view==='form'||S.view==='branch')paint()}}catch(e){}
+  const token=S.token, request=++transitRead;
+  if(!token)return;
+  try{
+    const r=await rpc('ev_collection_transit_list',{p_token:token,p_branch:branch||null,p_date:date||omskToday()},8000);
+    if(r&&r.ok&&token===S.token&&request===transitRead){S.transit=r;if(S.view==='form'||S.view==='branch')paint()}
+  }catch(e){}
 }
 function activeAdminTransit(){return((S.transit&&S.transit.items)||[]).find(x=>String(x.branch)===String(S.branch)&&String(x.date)===String(S.date)&&x.source==='admin'&&x.status!=='cancelled')||null}
 function transitGiveForm(){
@@ -626,6 +631,7 @@ document.addEventListener('click',async e=>{
     case'payaddgo':doPayAdd(d.id);break;
     case'safeadd':doSafeAdd();break;
     case'transitgive':transitGiveForm();break;
+    case'reportpickup':confirmPickupInReport();break;
     case'transitfix':transitFixForm();break;
     case'transitfixgo':doTransit('admin',true);break;
     case'transitpickup':transitPickupForm();break;

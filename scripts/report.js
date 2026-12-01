@@ -372,8 +372,51 @@ function handoverHtml(){
   return x+'</div>';
 }
 
-function transitExpected(){return ((S.transit&&S.transit.items)||[]).filter(x=>String(x.branch)===String(S.branch)&&String(x.date)===String(S.date)&&x.source==='admin'&&x.status!=='cancelled').reduce((q,x)=>q+Number(x.amount||0),0)}
-function transitDeclared(){return (S.form.expenses||[]).filter(x=>/инкассац/i.test(String(x.article||''))).reduce((q,x)=>q+N(x.amount),0)}
+const MR_EXPENSE='Инкассация МР';
+function transitAmounts(){
+  const items=((S.transit&&S.transit.items)||[]).filter(x=>x.branch===S.branch&&x.date===S.date&&x.status!=='cancelled');
+  const admin=items.filter(x=>x.source==='admin'),head=items.filter(x=>x.source==='head');
+  const total=rows=>r2(rows.reduce((sum,row)=>sum+N(row.amount),0));
+  const adminAmount=total(admin),headAmount=total(head);
+  const sameTransfer=admin.length===1&&head.length===1&&adminAmount===headAmount&&
+    admin[0].recipient==='Михаил'&&head[0].recipient==='Михаил';
+  return {adminAmount,headAmount,sameTransfer};
+}
+function transitExpenses(){return S.form.expenses.filter(x=>x.article===MR_EXPENSE)}
+function transitDeclared(){return r2(transitExpenses().reduce((sum,row)=>sum+N(row.amount),0))}
+function transitExpected(){
+  const {adminAmount,headAmount,sameTransfer}=transitAmounts();
+  const combined=r2(adminAmount+headAmount),declared=transitDeclared();
+  if(sameTransfer&&Math.abs(r2(combined-declared))>CFG.tol&&
+     (declared===0||Math.abs(r2(headAmount-declared))<=CFG.tol))return headAmount;
+  return combined;
+}
+function pickupInReport(){
+  const {adminAmount,headAmount,sameTransfer}=transitAmounts();
+  const declared=transitDeclared();
+  const covers=amount=>amount>0&&declared>0&&Math.abs(r2(amount-declared))<=CFG.tol;
+  const included=covers(headAmount)||covers(r2(adminAmount+headAmount));
+  const show=headAmount>0&&S.view==='form'&&!S.roHead&&!S.headFix&&(!isHead()||S.subAdmin)&&
+    S.ctx.articles.some(a=>a.title===MR_EXPENSE);
+  return {show,headAmount,adminAmount,sameTransfer,included};
+}
+function confirmPickupInReport(){
+  const pickup=pickupInReport();
+  if(!pickup.show||pickup.included)return;
+  const rows=transitExpenses();
+  const blank=rows.filter(row=>String(row.amount??'').trim()==='');
+  const invalid=rows.some(row=>String(row.amount??'').trim()!==''&&!(num(row.amount)>0));
+  const declared=transitDeclared();
+  if(invalid||blank.length>1||(declared!==0&&(pickup.sameTransfer||declared!==pickup.adminAmount))){
+    toast('В расходах уже есть инкассация. Сверьте строки перед добавлением.',7000);
+    return;
+  }
+  if(blank.length)blank[0].amount=String(pickup.headAmount);
+  else S.form.expenses.push({article:MR_EXPENSE,amount:String(pickup.headAmount),comment:'',method:'cash'});
+  saveDraftNow();
+  const y=window.scrollY;
+  render();window.scrollTo(0,y);
+}
 function updateTransitCheck(){
   const e=$('#transit-check');if(!e)return;
   const expected=transitExpected(),declared=transitDeclared(),ready=declared>0,diff=r2(declared-expected),ok=ready&&Math.abs(diff)<=CFG.tol;
@@ -460,8 +503,16 @@ function viewForm(){
   }else if(op.mode==='manual'&&!S.ctxOffline)h+='<p class="hint">Утренний приём кассы недоступен или предыдущего отчёта нет — впишите начало смены по факту.</p>';
   h+='<h3>Расходы'+hbtn('exp')+'</h3>';
   const tx=transitExpected();
-  const txActive=((S.transit&&S.transit.items)||[]).find(x=>String(x.branch)===String(S.branch)&&String(x.date)===String(S.date)&&x.source==='admin'&&x.status!=='cancelled');
-  h+='<div class="sum"><span>Передано в инкассацию сегодня</span><b>'+money(tx)+'</b></div><p class="hint">Сумму в расходе введите сами: приложение не подставляет её за вас.</p><div id="transit-check" class="chk wait"></div><button class="btn sec small" data-act="transitgive">'+(txActive?'Инкассация записана · Исправить':'Отдал инкассацию')+'</button>';
+  const txActive=activeAdminTransit(),pickup=pickupInReport();
+  h+='<div class="sum"><span>Передано в инкассацию сегодня</span><b>'+money(tx)+'</b></div>';
+  if(pickup.show){
+    h+='<div id="report-pickup" class="chk '+(pickup.included?'ok':'wait')+'"><i>'+(pickup.included?'✓':'…')+
+      '</i><div><b>Михаил забрал '+money(pickup.headAmount)+' — Инкассация МР</b><br>'+
+      (pickup.included?'<small>Сумма уже указана в расходах отчёта.</small>':
+        '<button type="button" class="btn sec small" data-act="reportpickup">Подтверждаю</button>')+'</div></div>';
+  }else if(!S.roHead)h+='<p class="hint">Сумму в расходе введите сами.</p>';
+  h+='<div id="transit-check" class="chk wait"></div>';
+  if(!S.roHead)h+='<button class="btn sec small" data-act="transitgive">'+(txActive?'Инкассация записана · Исправить':pickup.show?'Отдал другую инкассацию':'Отдал инкассацию')+'</button>';
   f.expenses.forEach((e,i)=>{
     h+='<div class="person"><label class="f"><span>Статья</span><select data-p="expenses.'+i+'.article"><option value="">— выберите —</option>'+
       c.articles.map(a=>'<option'+(e.article===a.title?' selected':'')+'>'+esc(a.title)+'</option>').join('')+'</select></label>'+

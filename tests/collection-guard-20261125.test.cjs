@@ -8,11 +8,12 @@ ok(/Инкассация уже записана/.test(view)&&/data-act="transit
 ok(/let transitBusy=false/.test(view)&&/if\(transitBusy\)return/.test(view),'двойное нажатие блокируется на клиенте');
 ok(/ev_collection_handoff_correct/.test(view)&&/Причина исправления/.test(view),'исправление вызывает отдельный RPC и требует причину');
 ok(/handoff_exists/.test(view),'серверный конфликт превращается в понятную подсказку');
-ok(/x\.source==='admin'/.test(report),'отчёт считает только передачу администратора');
+ok(/x\.source==='admin'/.test(report)&&/x\.source==='head'/.test(report),'отчёт учитывает оба источника');
 ok(/<h2>Что нужно заполнить<\/h2>/.test(report)&&/v\.errs\.map/.test(report),'обязательные поля показаны точным списком');
 ok(/create unique index if not exists ev_collection_one_admin_per_branch_day/.test(migration),'серверная уникальность филиал+день');
 ok(/cancelled_from_status=status/.test(migration)&&/supersedes_id/.test(migration),'исправление сохраняет старую строку и связь аудита');
 ok(/set search_path to ''/.test(migration)&&/ev_session_person\(p_token\)/.test(migration),'RPC защищён сессией и пустым search_path');
-ok(/appVer:'2\.0\.19'/.test(rd('scripts/common.js'))&&/content="2\.0\.19"/.test(rd('index.html')),'версия клиента обновлена');
-ok(/const V='ev2-shell-34'/.test(rd('sw.js')),'service worker обновит телефон');
+const version=/appVer:'([^']+)'/.exec(rd('scripts/common.js'))[1];
+ok(rd('index.html').includes('name="evrovet-version" content="'+version+'"'),'версии клиента и страницы совпадают');
+ok(rd('sw.js').includes("const BUILD='"+version+"'"),'версия service worker совпадает с версией клиента');
 console.log('ALL PASS '+n);
