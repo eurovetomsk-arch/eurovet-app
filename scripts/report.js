@@ -446,8 +446,9 @@ function updateTransitCheck(){
   const e=$('#transit-check');if(!e)return;
   const {safeAmount,adminAmount,sameTransfer}=transitAmounts();
   const declared=transitDeclared();
-  if(safeAmount>0&&declared>=safeAmount&&(!adminAmount||(sameTransfer&&declared<r2(safeAmount+adminAmount)))){
-    const extra=r2(declared-safeAmount);
+  const extra=r2(declared-safeAmount);
+  const extraMatches=!adminAmount||(sameTransfer&&extra<adminAmount)||Math.abs(r2(extra-adminAmount))<=CFG.tol;
+  if(safeAmount>0&&extra>=0&&extraMatches){
     e.className='chk ok';
     e.innerHTML='<i>✓</i><div><b>Инкассация руководителя учтена</b>'+
       (extra>0?'<br><small>Дополнительно '+money(extra)+' — на подтверждение после сдачи отчёта.</small>':'')+'</div>';
