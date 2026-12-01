@@ -439,15 +439,16 @@ function safeBody(){
   if(!c||exclWait)h+='<p class="hint">'+esc(S.safeErr||'Загружаю…')+'</p>';
   else{
     const lack=short>0.005;
-    h+='<div class="srow"><span>Подтверждённые инкассации с '+ruDate(c.from)+'</span><b>'+money(N(c.on_hand))+'</b></div>'
+    const pickupSafe=Array.isArray(c.open_pickups);
+    h+='<div class="srow"><span>'+(pickupSafe?'Поступило в сейф с ':'Подтверждённые инкассации с ')+ruDate(c.from)+'</span><b>'+money(N(c.on_hand))+'</b></div>'
       +'<div class="srow"><span>Взято из сейфа на выплаты</span><b>−'+money(N(c.taken))+'</b></div>'
       +'<div class="srow big"><span>Остаток в сейфе</span><b'+(bal<0?' style="color:var(--bad)"':'')+'>'+money(bal)+'</b></div>'
       /* 1.68: крупная цветная строка-вердикт: красная «не хватает», зелёная «хватает» */
       +(exclFail?'<p class="hint">Хватает ли кэша — не показано: нет списка исключений.</p>':'<div class="srow" style="margin-top:10px;padding:12px 14px;border-radius:12px;font-size:21px;font-weight:800;background:var(--'+(lack?'badbg':'okbg')+');color:var(--'+(lack?'bad':'ok')+')"><span>'+(lack?'Не хватает кэша':'Кэша хватает')+'</span><b>'+money(Math.abs(short))+'</b></div>')
       +'<p class="hint">'+(prov?'Предварительно: период не закрыт. ':'')+(bal<0?'Минус: взято больше, чем подтверждено инкассаций. ':'')+(N(c.pending)?'Не подтверждено вами: '+money(N(c.pending))+' (не входит). ':'')+'</p>';
-    if(S.myCash)h+='<div class="person"><h3>Мои наличные сегодня</h3><div class="srow"><span>Забрано с филиалов</span><b>'+money(N(S.myCash.collections))+'</b></div><div class="srow"><span>Взято из сейфа</span><b>'+money(N(S.myCash.safe_out))+'</b></div><div class="srow"><span>Выдано из кассы сотрудникам</span><b>−'+money(N(S.myCash.cash_payroll))+'</b></div><div class="srow big"><span>Должно быть на руках</span><b>'+money(N(S.myCash.on_hand))+'</b></div></div>';
+    if(S.myCash)h+='<div class="person"><h3>Мои наличные сегодня</h3><div class="srow"><span>'+(pickupSafe?'Забрано с филиалов вне сейфа':'Забрано с филиалов')+'</span><b>'+money(N(S.myCash.collections))+'</b></div><div class="srow"><span>Взято из сейфа</span><b>'+money(N(S.myCash.safe_out))+'</b></div><div class="srow"><span>Выдано из кассы сотрудникам</span><b>−'+money(N(S.myCash.cash_payroll))+'</b></div><div class="srow big"><span>Должно быть на руках</span><b>'+money(N(S.myCash.on_hand))+'</b></div></div>';
     S.safeUid=S.safeUid||uid();
-    h+='<h3>Деньги в моменте</h3><div class="chips" style="margin-bottom:8px"><button class="btn" data-act="transitpickup">Забрал с филиала</button></div><p class="hint" style="margin:0 0 10px">Филиал и сумма — запись сразу «в пути». Когда администратор сдаст вечерний отчёт, суммы сверятся.</p>'
+    h+='<h3>Деньги в моменте</h3><div class="chips" style="margin-bottom:8px"><button class="btn" data-act="transitpickup">Забрал с филиала</button></div><p class="hint" style="margin:0 0 10px">'+(pickupSafe?'Запись сразу увеличит остаток сейфа. После сдачи отчёта эта сумма учтётся один раз.':'Запись сверится после сдачи вечернего отчёта.')+'</p>'+headPickupControls()
     +'<h3>Взял из сейфа</h3><label class="f"><span>Сумма, ₽</span><input id="soa" inputmode="decimal"></label>'
       +'<label class="f"><span>Дата</span><input id="sod" type="date" min="2026-10-16" value="'+esc(omskToday())+'"></label>'
       +'<label class="f"><span>Назначение</span><select id="sop"><option value="salary">Зарплата</option><option value="other">Другое</option></select></label>'

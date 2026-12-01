@@ -132,7 +132,7 @@ const HOME_TILE_META={
   head_cash_safe:{section:'finance',size:'sm',title:'Сейф и наличные',sub:'Остаток, выемки, мои наличные',view:'safe'},
   head_payroll:{section:'finance',size:'sm',title:'Зарплата',sub:'Начисления и выплаты',view:'ppl'},
   head_reports:{section:'finance',size:'sm',title:'Отчёты филиалов',sub:'Что требует внимания',view:'ctl'},
-  head_collections:{section:'finance',size:'sm',title:'Касса и инкассации',sub:'Забрал с филиала — в пути',act:'transitpickup'},
+  head_collections:{section:'finance',size:'sm',title:'Касса и инкассации',sub:'Записать передачу с филиала',act:'transitpickup'},
   head_schedule:{section:'clinic',size:'sm',title:'График',sub:'Смены и кто где',view:'sched'},
   people_roles:{section:'clinic',size:'sm',title:'Люди и доступы',sub:'Сотрудники, PIN, доступы',act:'mupinopen'},
   birthdays:{section:'clinic',size:'wide',title:'Поздравления',sub:'С днём рождения сотрудников',prepare:'Здесь будут поздравления сотрудников с днём рождения — от вашего имени, по-доброму.'}

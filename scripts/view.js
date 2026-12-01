@@ -131,11 +131,11 @@ function cashHtml(){
   const c=S.cash;if(!isHead()||!c||!c.ok)return'';
   const by=c.by_branch||{},ks=Object.keys(by).filter(k=>Number(by[k]));
   return '<div class="card k-safe"><h2>Наличные в сейфе</h2><div class="srow big"><span>'+(c.balance!=null?'Остаток':'Подтверждённые инкассации')+' с '+ruDate(c.from)+'</span><b'+(Number(c.balance!=null?c.balance:c.on_hand)<0?' style="color:var(--bad,#c0392b)"':'')+'>'+money(Number(c.balance!=null?c.balance:c.on_hand))+'</b></div>'
-    +(c.balance!=null?'<div class="srow sub"><span>инкассации подтверждены</span><b>'+money(Number(c.on_hand))+'</b></div><div class="srow sub"><span>взято на выплаты</span><b>−'+money(Number(c.taken||0))+'</b></div>':'')
+    +(c.balance!=null?'<div class="srow sub"><span>'+(Array.isArray(c.open_pickups)?'Поступило в сейф':'Подтверждённые инкассации')+'</span><b>'+money(Number(c.on_hand))+'</b></div><div class="srow sub"><span>взято на выплаты</span><b>−'+money(Number(c.taken||0))+'</b></div>':'')
     +ks.map(k=>'<div class="srow sub"><span>'+esc(brTitle(k))+'</span><b>'+money(Number(by[k]))+'</b></div>').join('')
     +(Number(c.pending)?'<p class="hint">Ещё не подтверждено вами: '+money(Number(c.pending))+' (в сумму не входит).</p>':'')
     +(Number(c.excluded_from_cash)?'<p class="hint">Не в сейфе (ушло на зарплату): '+money(Number(c.excluded_from_cash))+'.</p>':'')
-    +'<p class="hint">Считаются только инкассации, которые вы подтвердили'+(c.balance!=null?', минус то, что вы отметили как взятое из сейфа.':'. Расходы и выдачи не вычитаются.')+'</p></div>';
+    +'<p class="hint">'+(Array.isArray(c.open_pickups)?'В остаток входят подтверждённые инкассации и суммы, которые вы забрали с филиалов до сдачи отчёта.':'В остаток входят подтверждённые инкассации.')+'</p>'+headPickupControls()+'</div>';
 }
 function mrHtml(){return cashHtml()+mrHtml0()+lvHtml()}
 let transitRead=null;
@@ -173,7 +173,39 @@ function transitFixForm(){
   S.transitUid=uid();
   overlay('<h2>Исправить инкассацию</h2><p class="hint">Старая запись '+money(Number(cur.amount))+' останется в истории как отменённая. Будет создана новая запись.</p><label class="f"><span>Правильная сумма, ₽</span><input id="tra" inputmode="decimal" value="'+esc(cur.amount)+'"></label><label class="f"><span>Кому</span><input id="trr" maxlength="80" value="'+esc(cur.recipient||'Михаил')+'"></label><label class="f"><span>Причина исправления</span><input id="trwhy" maxlength="300" placeholder="что было указано неверно"></label><button class="btn" data-act="transitfixgo">Сохранить исправление</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Отмена</button>');
 }
-function transitPickupForm(){S.transitUid=S.transitUid||uid();overlay('<h2>Забрал с филиала</h2><label class="f"><span>Филиал</span><select id="trb">'+BRANCHES.filter(x=>!x.testOnly).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.title)+'</option>').join('')+'</select></label><label class="f"><span>Сумма, ₽</span><input id="tra" inputmode="decimal"></label><button class="btn" data-act="transitgo" data-source="head">Забрал</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Отмена</button>')}
+function headPickupControls(){
+  const rows=S.cash?.open_pickups||[];
+  return rows.length?'<h3>Забрали до сдачи отчёта</h3>'+rows.map(r=>
+    '<div class="person"><b>'+esc(brTitle(r.branch))+' · '+ruDate(r.date)+' · '+money(N(r.amount))+'</b><br>'+
+    '<button type="button" class="btn sec small" data-act="headpickedit" data-id="'+esc(r.id)+'">Исправить</button> '+
+    '<button type="button" class="btn sec small" data-act="headpickcancel" data-id="'+esc(r.id)+'">Отменить запись</button></div>').join(''):'';
+}
+function transitPickupForm(){
+  S.transitUid=S.transitUid||uid();
+  overlay('<h2>Забрал с филиала</h2><label class="f"><span>Филиал</span><select id="trb">'+BRANCHES.filter(x=>!x.testOnly).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.title)+'</option>').join('')+'</select></label><label class="f"><span>Сумма, ₽</span><input id="tra" inputmode="decimal"></label><button class="btn" data-act="transitgo" data-source="head">Забрал</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Закрыть</button>'+headPickupControls());
+}
+function headPickupChangeForm(id,edit){
+  const r=(S.cash?.open_pickups||[]).find(x=>String(x.id)===id);if(!isHead()||!r)return;
+  S.transitChangeUid=uid();
+  overlay('<h2>'+(edit?'Исправить инкассацию':'Отменить инкассацию')+'</h2><p>'+esc(brTitle(r.branch))+' · '+ruDate(r.date)+' · '+money(N(r.amount))+'</p>'+
+    (edit?'<label class="f"><span>Правильная сумма, ₽</span><input id="tra" inputmode="decimal" value="'+esc(r.amount)+'"></label>':'')+
+    '<label class="f"><span>Причина</span><textarea id="trwhy" maxlength="300"></textarea></label>'+
+    '<button type="button" class="btn" data-act="headpickchange" data-id="'+esc(r.id)+'" data-edit="'+(edit?'1':'0')+'">'+(edit?'Сохранить исправление':'Отменить запись')+'</button>'+
+    '<button type="button" class="btn sec" style="margin-top:8px" data-act="ovclose">Закрыть</button>');
+}
+const reloadPickupSafe=()=>S.view==='pay'&&S.paySafe?loadSafe():loadMr();
+async function changeHeadPickup(id,edit,button){
+  if(transitBusy||!isHead())return;
+  const reason=($('#trwhy')?.value||'').trim(),amount=edit?num($('#tra')?.value):null;
+  if(reason.length<5){toast('Укажите причину');return}
+  if(edit&&!(amount>0)){toast('Введите сумму');return}
+  transitBusy=true;button.disabled=true;
+  try{
+    const r=await rpc('ev_collection_pickup_change',{p_token:S.token,p_id:Number(id),p_reason:reason,p_amount:amount,p_uid:edit?S.transitChangeUid:null},10000);
+    if(!r?.ok){toast(r?.error==='report_submitted'?'Отчёт уже сдан. Запись закрыта для изменения.':r?.error==='no_change'?'Сумма не изменилась.':'Не удалось изменить запись.',6000);return}
+    closeOv();toast(edit?'Исправление сохранено':'Запись отменена');await reloadPickupSafe();
+  }catch(e){toast(e.net?'Нет связи':'Ошибка сервера',6000)}finally{transitBusy=false;button.disabled=false}
+}
 let transitBusy=false;
 async function doTransit(source,correct){
   if(transitBusy)return;
@@ -191,9 +223,10 @@ async function doTransit(source,correct){
     if(!r||!r.ok){
       if(r&&r.error==='handoff_exists'){await loadTransit(branch,omskToday());closeOv();toast('Инкассация уже записана. Для изменения нажмите «Исправить».',7000);return}
       if(r&&r.error==='no_change'){toast('Сумма и получатель не изменились',5000);return}
-      toast('Не удалось: '+(r&&r.error),6000);return
+      toast(r?.error==='report_submitted'?'Отчёт за этот день уже сдан.':'Не удалось: '+(r&&r.error),6000);return
     }
-    S.transitUid=null;closeOv();toast(correct?'Исправление сохранено':source==='admin'?(r.already_recorded?'Инкассация уже была записана':'Передача записана'):'Получение записано');await loadTransit(branch,omskToday())
+    S.transitUid=null;closeOv();toast(correct?'Исправление сохранено':source==='admin'?(r.already_recorded?'Инкассация уже была записана':'Передача записана'):'Получение записано');
+    if(source==='head')await reloadPickupSafe();else await loadTransit(branch,omskToday());
   }catch(e){toast(e.net?'Нет связи':'Ошибка сервера',6000)}finally{transitBusy=false;if(btn)btn.disabled=false}
 }
 /* 1.57: «ушёл позже / пришёл раньше» ждёт подтверждения руководителя (ev_leave_pending / ev_leave_decide) */
@@ -645,6 +678,9 @@ document.addEventListener('click',async e=>{
     case'transitfix':transitFixForm();break;
     case'transitfixgo':doTransit('admin',true);break;
     case'transitpickup':transitPickupForm();break;
+    case'headpickedit':headPickupChangeForm(d.id,true);break;
+    case'headpickcancel':headPickupChangeForm(d.id,false);break;
+    case'headpickchange':await changeHeadPickup(d.id,d.edit==='1',b);break;
     case'safeexclretry':retrySafeExcl();break;
     case'transitgo':doTransit(d.source);break;
     case'safecancel':doSafeCancel(d.id);break;
@@ -718,10 +754,10 @@ document.addEventListener('click',async e=>{
     case'inc':{
       const cur=Number(getPath(S.form,d.p))||0;const nv=Math.max(0,Math.min(99,cur+Number(d.d)));
       setPath(S.form,d.p,nv);const k=d.p.split('.');const o=document.getElementById('o-'+k[1]+'-'+k[2]);if(o)o.textContent=nv;saveDraft();break}
-    case'clearDraft':if(confirm('Очистить все введённые цифры в этой форме?')){LS.del(draftKey());S.draftTs=null;S.form=S.ctx.current?formFromReport(S.ctx.current.data):freshForm();syncOpeningFromHandover();render()}break;
+    case'clearDraft':if(confirm('Очистить все введённые цифры в этой форме?')){LS.del(draftKey());S.draftTs=null;S.form=S.ctx.current?formFromReport(S.ctx.current.data):freshForm();syncOpeningFromHandover();if(!S.ctxOffline)loadTransit(S.branch,S.date);render()}break;
     case'addExp':S.form.expenses.push({article:'',amount:'',comment:'',method:''});saveDraft();render();break;
     case'expm':{const e=S.form.expenses[Number(d.i)];if(e){e.method=d.m;saveDraft();const y=window.scrollY;render();window.scrollTo(0,y)}break}
-    case'delExp':S.form.expenses.splice(Number(d.i),1);saveDraft();render();break;
+    case'delExp':if(S.form?.expenses[Number(d.i)]?.head_pickup!==true){S.form.expenses.splice(Number(d.i),1);saveDraft();render()}break;
     case'addOther':S.form.others.push({title:'',val:''});saveDraft();render();break;
     case'delOther':S.form.others.splice(Number(d.i),1);saveDraft();render();break;
     case'submit':if(!S.busy)submit();break;

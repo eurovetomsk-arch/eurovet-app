@@ -19,6 +19,7 @@ function headFix(){
   if(d&&d.form){S.form=Object.assign(emptyForm(),d.form);S.draftTs=d.ts||Date.now()}
   else{S.form=formFromReport(S.ctx.current.data);S.draftTs=null}
   render();
+  if(!S.ctxOffline)loadTransit(S.branch,S.date);
   setTimeout(()=>{const e=document.querySelector('[data-p="corr_reason"]');if(e)e.scrollIntoView({behavior:'smooth',block:'center'})},0);
 }
 let draftT;
@@ -39,7 +40,7 @@ function formFromReport(d){ // загрузка ранее сданной вер
   f.total=s(d.total);f.cash=s(d.cash);f.cashless=s(d.cashless);
   f.ph_val=s(d.pharmacy&&d.pharmacy.val);f.ph_cash=s(d.pharmacy&&d.pharmacy.cash);f.ph_cashless=s(d.pharmacy&&d.pharmacy.cashless);
   f.open=s(d.cashbox&&d.cashbox.opening);f.close=s(d.cashbox&&d.cashbox.closing);
-  f.expenses=((d.cashbox&&d.cashbox.expenses)||[]).map(e=>({article:e.article||'',amount:s(e.amount),comment:e.comment||'',method:e.method||(isRet(e.article||'')?'cash':'')}));
+  f.expenses=((d.cashbox&&d.cashbox.expenses)||[]).map(e=>({article:e.article||'',amount:s(e.amount),comment:e.comment||'',method:e.method||(isRet(e.article||'')?'cash':''),...(e.head_pickup===true?{head_pickup:true}:{})}));
   (d.assistants||[]).forEach(a=>f.assistants[a.role+':'+a.id]={fn:a.fix_normal||0,fx:a.fix_xray||0,left:a.left||'',came:a.came||''});
   f.no_assistant=!!d.no_assistant&&!Object.keys(f.assistants).length;
   f.note=d.note||'';f.adv_cash=s(d.advance_cash);f.adv_cashless=s(d.advance_cashless);f.adv_out=s(d.advance_out);f.comp=s(d.noncash&&d.noncash.bonus);f.cert=s(d.noncash&&d.noncash.certificate);f.nc_comment=(d.noncash&&d.noncash.comment)||'';f.debt=s(d.debt);f.debt_comment=d.debt_comment||'';f.repaid=s(d.debt_repaid);f.diff_reason=d.diff_reason||'';
@@ -124,7 +125,7 @@ function buildData(calc){
     total:N(f.total),cash:N(f.cash),cashless:N(f.cashless),
     pharmacy:{val:N(f.ph_val),cash:N(f.ph_cash),cashless:N(f.ph_cashless)},
     cashbox:{opening:N(f.open),
-      expenses:f.expenses.map(e=>({article:e.article,amount:N(e.amount),comment:(e.comment||'').trim()||null,method:isRet(e.article)?e.method:'cash'})),
+      expenses:f.expenses.map(e=>({article:e.article,amount:N(e.amount),comment:(e.comment||'').trim()||null,method:isRet(e.article)?e.method:'cash',...(e.head_pickup===true?{head_pickup:true}:{})})),
       closing:N(f.close),expected_closing:calc.expected,prev_closing:(c.prev&&c.prev.closing!=null)?Number(c.prev.closing):null},
     assistants,no_assistant:assistants.length===0&&f.no_assistant===true,
     fix_totals:{normal:assistants.reduce((a,x)=>a+x.fix_normal,0),xray:assistants.reduce((a,x)=>a+x.fix_xray,0)},
@@ -194,7 +195,8 @@ async function submit(){
   if(submitting)return;
   submitting=true;
   try{
-    const form=S.form, pending=transitForReport();
+    const form=S.form, pending=transitForReport()||
+      (S.transit?.head_safe===true&&!S.ctxOffline&&navigator.onLine&&canReport()?loadTransit(S.branch,S.date):null);
     if(pending)await pending;
     if(S.view!=='form'||!form||S.form!==form)return;
     const v=validate();
@@ -228,7 +230,7 @@ async function submit(){
 /* ====== L34: отказ сервера возвращает в форму ======
    Состояния: черновик → отправка (очередь) → принят / отказ (назад в форму) / нет связи (ждёт в очереди).
    Содержательный отказ не повторяется сам: повтор того же отчёта даст тот же отказ. */
-const REP_REJECT={person_two_branches:1,data:1,branch:1,forbidden:1,date_range:1,window_closed:1};
+const REP_REJECT={person_two_branches:1,data:1,branch:1,forbidden:1,date_range:1,window_closed:1,head_collection_changed:1};
 const REP_KEEP={forbidden:1,date_range:1,window_closed:1};
 let repNoL34=false; // функции ev_report_conflicts нет (L34 SQL не применён) — больше не спрашиваем
 function repDraftKey(it){return it.dk||('ev_draft2:'+(S.person?S.person.id:0)+':'+it.branch+':'+it.date)}
@@ -266,6 +268,7 @@ async function repRejectText(it,res){
     case'forbidden':return'Нет доступа к отчёту этого филиала за эту дату. Войдите заново и выберите филиал.';
     case'branch':return'Филиал не найден или закрыт. Напишите руководителю.';
     case'data':return'Сервер не смог прочитать отчёт. Проверьте поля и отправьте снова.';
+    case'head_collection_changed':return'Инкассация руководителя обновилась. Вернитесь к отчёту, дождитесь обновления суммы и проверьте остаток кассы.';
   }
   return 'Сервер не принял отчёт ('+res.error+').';
 }
@@ -376,7 +379,7 @@ function handoverHtml(){
   return x+'</div>';
 }
 
-const MR_EXPENSE='Инкассация МР';
+const MR_EXPENSE='Инкассация МР', PICKUP_COMMENT='забрал Михаил';
 function transitAmounts(){
   const items=((S.transit&&S.transit.items)||[]).filter(x=>x.branch===S.branch&&x.date===S.date&&x.status!=='cancelled');
   const admin=items.filter(x=>x.source==='admin'),head=items.filter(x=>x.source==='head');
@@ -384,13 +387,14 @@ function transitAmounts(){
   const adminAmount=total(admin),headAmount=total(head);
   const sameTransfer=admin.length===1&&head.length===1&&adminAmount===headAmount&&
     admin[0].recipient==='Михаил'&&head[0].recipient==='Михаил';
-  return {adminAmount,headAmount,sameTransfer};
+  return {adminAmount,headAmount,sameTransfer,safeAmount:total(head.filter(x=>x.safe_pickup===true))};
 }
 function transitExpenses(){return S.form.expenses.filter(x=>x.article===MR_EXPENSE)}
 function transitDeclared(){return r2(transitExpenses().reduce((sum,row)=>sum+N(row.amount),0))}
 function transitExpected(){
-  const {adminAmount,headAmount,sameTransfer}=transitAmounts();
+  const {adminAmount,headAmount,sameTransfer,safeAmount}=transitAmounts();
   const combined=r2(adminAmount+headAmount),declared=transitDeclared();
+  if(safeAmount>0&&sameTransfer&&Math.abs(r2(headAmount-declared))<=CFG.tol)return headAmount;
   if(sameTransfer&&Math.abs(r2(combined-declared))>CFG.tol&&
      (declared===0||Math.abs(r2(headAmount-declared))<=CFG.tol))return headAmount;
   return combined;
@@ -406,7 +410,26 @@ function pickupInReport(){
   return {show,headAmount,adminAmount,sameTransfer,included};
 }
 function fillPickupInReport(){
-  if(!S.form||S.ctxOffline||(S.ctx?.current&&!S.draftTs))return;
+  if(!S.form||S.ctxOffline||S.nosub||S.roHead||!canReport())return;
+  if(S.transit?.head_safe===true&&S.transit.branch===S.branch&&S.transit.date===S.date){
+    const {safeAmount,adminAmount,sameTransfer}=transitAmounts();
+    const expenses=S.form.expenses;
+    const marked=expenses.filter(e=>e.head_pickup===true);
+    if(marked.length===1&&num(marked[0].amount)===safeAmount)return;
+    if(S.ctx.current&&!S.headFix&&!S.draftTs)return;
+    S.form.expenses=expenses.filter(e=>e.head_pickup!==true);
+    if(safeAmount>0){
+      const manual=transitExpenses();
+      const adopt=manual.length===1&&!(manual[0].comment||'').trim()&&
+        (num(manual[0].amount)===null||((adminAmount===0||sameTransfer)&&num(manual[0].amount)===safeAmount));
+      const locked={article:MR_EXPENSE,amount:String(safeAmount),method:'cash',comment:PICKUP_COMMENT,head_pickup:true};
+      if(adopt)Object.assign(manual[0],locked);
+      else S.form.expenses.unshift(locked);
+    }
+    if(safeAmount>0||marked.length)saveDraftNow();
+    return;
+  }
+  if(S.ctx?.current&&!S.draftTs)return;
   const pickup=pickupInReport();
   if(!pickup.show||pickup.included)return;
   const rows=transitExpenses();
@@ -507,7 +530,7 @@ function viewForm(){
   const tx=transitExpected();
   const txActive=activeAdminTransit(),pickup=pickupInReport();
   h+='<div class="sum"><span>Передано в инкассацию сегодня</span><b>'+money(tx)+'</b></div>';
-  if(pickup.show){
+  if(pickup.show&&!f.expenses.some(e=>e.head_pickup===true)){
     h+='<div id="report-pickup" class="chk '+(pickup.included?'ok':'wait')+'"><i>'+(pickup.included?'✓':'…')+
       '</i><div><b>Михаил забрал '+money(pickup.headAmount)+' — Инкассация МР</b><br>'+
       '<small>'+(pickup.included?'Сумма указана в расходах отчёта.':'Сверьте с уже внесёнными расходами отчёта.')+'</small></div></div>';
@@ -515,6 +538,10 @@ function viewForm(){
   h+='<div id="transit-check" class="chk wait"></div>';
   if(!S.roHead)h+='<button class="btn sec small" data-act="transitgive">'+(txActive?'Инкассация записана · Исправить':pickup.show?'Отдал другую инкассацию':'Отдал инкассацию')+'</button>';
   f.expenses.forEach((e,i)=>{
+    if(e.head_pickup===true){
+      h+='<div id="report-pickup" class="chk ok"><i>✓</i><div><b>Инкассация МР — '+money(N(e.amount))+' (забрал Михаил)</b><br><small>Сумма учтена в кассе. Другую инкассацию добавьте отдельным расходом.</small></div></div>';
+      return;
+    }
     h+='<div class="person"><label class="f"><span>Статья</span><select data-p="expenses.'+i+'.article"><option value="">— выберите —</option>'+
       c.articles.map(a=>'<option'+(e.article===a.title?' selected':'')+'>'+esc(a.title)+'</option>').join('')+'</select></label>'+
       (isRet(e.article)?'<div class="f"><span>Как вернули деньги клиенту'+hbtn('retm')+'</span><div class="tiles"><button type="button" class="tile'+(e.method==='cash'?' on':'')+'" data-act="expm" data-i="'+i+'" data-m="cash">Наличными из кассы</button><button type="button" class="tile'+(e.method==='noncash'?' on':'')+'" data-act="expm" data-i="'+i+'" data-m="noncash">Безналично (карта, перевод)</button></div></div>':'')+
