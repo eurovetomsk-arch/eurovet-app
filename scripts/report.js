@@ -444,7 +444,16 @@ function fillPickupInReport(){
 }
 function updateTransitCheck(){
   const e=$('#transit-check');if(!e)return;
-  const expected=transitExpected(),declared=transitDeclared(),ready=declared>0,diff=r2(declared-expected),ok=ready&&Math.abs(diff)<=CFG.tol;
+  const {safeAmount,adminAmount,sameTransfer}=transitAmounts();
+  const declared=transitDeclared();
+  if(safeAmount>0&&declared>=safeAmount&&(!adminAmount||(sameTransfer&&declared<r2(safeAmount+adminAmount)))){
+    const extra=r2(declared-safeAmount);
+    e.className='chk ok';
+    e.innerHTML='<i>✓</i><div><b>Инкассация руководителя учтена</b>'+
+      (extra>0?'<br><small>Дополнительно '+money(extra)+' — на подтверждение после сдачи отчёта.</small>':'')+'</div>';
+    return;
+  }
+  const expected=transitExpected(),ready=declared>0,diff=r2(declared-expected),ok=ready&&Math.abs(diff)<=CFG.tol;
   e.className='chk '+(!ready?'wait':ok?'ok':'bad');
   e.innerHTML='<i>'+(!ready?'…':ok?'✓':'!')+'</i><div><b>'+(!ready?'Ожидается сумма в отчёте':ok?'Инкассация сошлась':'Инкассация не сошлась')+'</b><br><small>Ожидается '+money(expected)+' · в отчёте '+money(declared)+(ready?' · разница '+money(diff):'')+'</small></div>';
 }
@@ -528,13 +537,13 @@ function viewForm(){
   }else if(op.mode==='manual'&&!S.ctxOffline)h+='<p class="hint">Утренний приём кассы недоступен или предыдущего отчёта нет — впишите начало смены по факту.</p>';
   h+='<h3>Расходы'+hbtn('exp')+'</h3>';
   const tx=transitExpected();
-  const txActive=activeAdminTransit(),pickup=pickupInReport();
+  const txActive=activeAdminTransit(),pickup=pickupInReport(),lockedPickup=f.expenses.some(e=>e.head_pickup===true);
   h+='<div class="sum"><span>Передано в инкассацию сегодня</span><b>'+money(tx)+'</b></div>';
-  if(pickup.show&&!f.expenses.some(e=>e.head_pickup===true)){
+  if(pickup.show&&!lockedPickup){
     h+='<div id="report-pickup" class="chk '+(pickup.included?'ok':'wait')+'"><i>'+(pickup.included?'✓':'…')+
       '</i><div><b>Михаил забрал '+money(pickup.headAmount)+' — Инкассация МР</b><br>'+
       '<small>'+(pickup.included?'Сумма указана в расходах отчёта.':'Сверьте с уже внесёнными расходами отчёта.')+'</small></div></div>';
-  }else if(!S.roHead)h+='<p class="hint">Сумму в расходе введите сами.</p>';
+  }else if(!S.roHead&&!lockedPickup)h+='<p class="hint">Сумму в расходе введите сами.</p>';
   h+='<div id="transit-check" class="chk wait"></div>';
   if(!S.roHead)h+='<button class="btn sec small" data-act="transitgive">'+(txActive?'Инкассация записана · Исправить':pickup.show?'Отдал другую инкассацию':'Отдал инкассацию')+'</button>';
   f.expenses.forEach((e,i)=>{
