@@ -138,14 +138,25 @@ function cashHtml(){
     +'<p class="hint">Считаются только инкассации, которые вы подтвердили'+(c.balance!=null?', минус то, что вы отметили как взятое из сейфа.':'. Расходы и выдачи не вычитаются.')+'</p></div>';
 }
 function mrHtml(){return cashHtml()+mrHtml0()+lvHtml()}
-let transitRead=0;
-async function loadTransit(branch,date){
-  const token=S.token, request=++transitRead;
-  if(!token)return;
-  try{
-    const r=await rpc('ev_collection_transit_list',{p_token:token,p_branch:branch||null,p_date:date||omskToday()},8000);
-    if(r&&r.ok&&token===S.token&&request===transitRead){S.transit=r;if(S.view==='form'||S.view==='branch')paint()}
-  }catch(e){}
+let transitRead=null;
+function transitForReport(){
+  return transitRead&&transitRead.token===S.token&&transitRead.branch===S.branch&&transitRead.date===S.date?transitRead.promise:null;
+}
+function loadTransit(branch,date){
+  if(!S.token)return;
+  const read={token:S.token,branch:branch||null,date:date||omskToday(),form:S.form};
+  transitRead=read;
+  read.promise=(async()=>{
+    try{
+      const r=await rpc('ev_collection_transit_list',{p_token:read.token,p_branch:read.branch,p_date:read.date},8000);
+      if(!r?.ok||read.token!==S.token||transitRead!==read)return;
+      if(S.view==='form'){
+        if(read.branch!==S.branch||read.date!==S.date||read.form!==S.form)return;
+        S.transit=r;fillPickupInReport();paint();
+      }else if(S.view==='branch'){S.transit=r;paint()}
+    }catch(e){}finally{if(transitRead===read)transitRead=null}
+  })();
+  return read.promise;
 }
 function activeAdminTransit(){return((S.transit&&S.transit.items)||[]).find(x=>String(x.branch)===String(S.branch)&&String(x.date)===String(S.date)&&x.source==='admin'&&x.status!=='cancelled')||null}
 function transitGiveForm(){
@@ -631,7 +642,6 @@ document.addEventListener('click',async e=>{
     case'payaddgo':doPayAdd(d.id);break;
     case'safeadd':doSafeAdd();break;
     case'transitgive':transitGiveForm();break;
-    case'reportpickup':confirmPickupInReport();break;
     case'transitfix':transitFixForm();break;
     case'transitfixgo':doTransit('admin',true);break;
     case'transitpickup':transitPickupForm();break;
