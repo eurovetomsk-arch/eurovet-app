@@ -7,8 +7,8 @@
    Тест tests/offline-c21.test.cjs сверяет список с файлами проекта. Данные (Supabase) не кэшируются: другой домен, запросы POST. */
 /* Отдельный кэш на выпуск не даёт offline fallback смешать HTML и скрипты
    разных версий. */
-const V='ev2-shell-46';
-const BUILD='2.0.30';
+const V='ev2-shell-47';
+const BUILD='2.0.31';
 const SHELL=[
  "./",
  "index.html",
