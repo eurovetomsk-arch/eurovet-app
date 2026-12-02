@@ -1950,3 +1950,87 @@ function muHtml(){
   h+='</div>';
   return h;
 }
+
+/* ====== 2.0.37: Сотрудники (руководитель): добавить, сменить должность, уволить. Сервер: ev_staff_* (журнал, без удаления). ====== */
+const STAFF_ROLES=[['admin','Администратор'],['doctor','Врач'],['assistant_clinical','Клинический ассистент'],['assistant_tech','Технический ассистент'],['callcenter','Колл-центр'],['courier','Курьер']];
+const STAFF_RN=Object.fromEntries(STAFF_ROLES.concat([['head','Руководитель'],['outsource','Аутсорс']]));
+const STAFF_BR=[['marksa','Маркса'],['70let','70 лет Октября'],['pereleta','Перелёта']];
+const staffErr=e=>({forbidden:'Нет доступа',session:'Сессия закончилась, войдите заново',input:'Проверьте поля',duplicate:'Такой сотрудник уже есть'}[e]||('Не удалось: '+(e||'ошибка')));
+async function showStaff(){
+  overlay('<h2>Сотрудники</h2><p class="hint">Загружаю…</p>');
+  const today=omskToday();let r=null;
+  try{r=await rpc('ev_payroll_statement',{p_token:S.token,p_from:perStart(today),p_to:perEnd(today)},20000)}catch(e){}
+  if(!r||!r.ok){overlay('<h2>Сотрудники</h2><p>'+esc(staffErr(r&&r.error))+'</p><button class="btn sec" data-act="ovclose">Закрыть</button>');return}
+  const m=new Map();(r.people||[]).forEach(p=>{const k=String(p.id);if(!m.has(k))m.set(k,{id:p.id,name:p.name,roles:[]});if(p.role&&!m.get(k).roles.includes(p.role))m.get(k).roles.push(p.role)});
+  S.staffList=[...m.values()].filter(x=>!x.roles.includes('head')).sort((a,b)=>String(a.name).localeCompare(String(b.name),'ru'));
+  overlay('<h2>Сотрудники</h2><button class="btn" data-act="staffadd">+ Добавить сотрудника</button>'
+    +'<div style="margin-top:10px">'+S.staffList.map(x=>'<div class="srow" style="align-items:center"><span><b>'+esc(x.name)+'</b><br><small style="color:var(--mute)">'+x.roles.filter(q=>q!=='head').map(q=>esc(STAFF_RN[q]||q)).join(' + ')+'</small></span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn sec small" data-act="staffrole" data-id="'+x.id+'">Должность</button><button class="btn sec small" data-act="staffout" data-id="'+x.id+'" style="color:var(--bad)">Уволить</button></span></div>').join('')+'</div>'
+    +'<p class="hint">Ничего не удаляется: смены, отчёты и выплаты остаются в истории.</p><button class="btn sec" data-act="ovclose">Закрыть</button>');
+}
+const staffSel=(id,opts,val)=>'<select id="'+id+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(o[0]===val?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select>';
+function staffAddForm(){
+  S.staffUid=uid();
+  overlay('<h2>Новый сотрудник</h2><label class="f"><span>Фамилия Имя Отчество</span><input id="sf_full" maxlength="120"></label>'
+    +'<label class="f"><span>Коротко (как в списках), например «Иванова А.Б.»</span><input id="sf_short" maxlength="60"></label>'
+    +'<label class="f"><span>Должность</span>'+staffSel('sf_role',STAFF_ROLES,'assistant_clinical')+'</label>'
+    +'<label class="f"><span>Филиал</span>'+staffSel('sf_br',STAFF_BR,'marksa')+'</label>'
+    +'<label class="f"><span>Работает с</span><input id="sf_date" type="date" value="'+esc(omskToday())+'"></label>'
+    +'<button class="btn" data-act="staffaddgo">Добавить</button><button class="btn sec" style="margin-top:8px" data-act="staffopen">Назад</button>');
+}
+async function staffAddGo(){
+  if(S.staffBusy)return;const v=id=>(($('#'+id)||{}).value||'').trim();
+  const full=v('sf_full'),short=v('sf_short'),role=v('sf_role'),br=v('sf_br'),dt=v('sf_date');
+  if(full.split(/\s+/).length<2){fieldError('#sf_full','Впишите фамилию и имя.');return}
+  if(!short){fieldError('#sf_short','Впишите короткое имя.');return}
+  if(!dt){fieldError('#sf_date','Укажите дату.');return}
+  S.staffBusy=true;let r=null;
+  try{r=await rpc('ev_staff_add',{p_token:S.token,p_full_name:full,p_short_name:short,p_role:role,p_branch:br,p_date:dt},15000)}catch(e){toast(e.net?'Нет связи, ничего не сохранено':'Ошибка сервера',6000)}
+  finally{S.staffBusy=false}
+  if(!r)return;if(!r.ok){toast(staffErr(r.error),7000);return}
+  const url='https://eurovetomsk-arch.github.io/eurovet-app/';
+  const msg=full.split(/\s+/).slice(1).join(' ')+', ваш доступ в «Мой ЕВРОВЕТ».\n'+url+'\nЛичный номер — '+r.employee_number+'\nСтартовый PIN — '+r.pin+'\nПосле входа откройте «Меню» и выберите «Сменить PIN».';
+  S.staffMsg=msg;
+  overlay('<h2>Сотрудник добавлен</h2><div class="srow"><span>Личный номер</span><b>'+esc(r.employee_number)+'</b></div><div class="srow"><span>Стартовый PIN</span><b>'+esc(r.pin)+'</b></div>'
+    +'<p class="hint">PIN показывается один раз. Отправьте сотруднику текст ниже.</p><textarea rows="6" readonly style="width:100%">'+esc(msg)+'</textarea>'
+    +'<button class="btn" data-act="staffcopy">Скопировать текст</button><button class="btn sec" style="margin-top:8px" data-act="staffopen">К списку</button>');
+}
+function staffRoleForm(id){
+  const x=(S.staffList||[]).find(q=>String(q.id)===String(id));if(!x)return;S.staffCur=x;
+  const cur=x.roles.filter(q=>q!=='head');
+  overlay('<h2>Сменить должность</h2><p><b>'+esc(x.name)+'</b></p>'
+    +'<label class="f"><span>Была должность</span>'+staffSel('sr_from',cur.map(q=>[q,STAFF_RN[q]||q]),cur[0])+'</label>'
+    +'<label class="f"><span>Новая должность</span>'+staffSel('sr_to',STAFF_ROLES,'assistant_clinical')+'</label>'
+    +'<label class="f"><span>С какой даты</span><input id="sr_date" type="date" value="'+esc(omskToday())+'"></label>'
+    +'<p class="hint">До этой даты зарплата считается по старой должности, с неё — по новой.</p>'
+    +'<button class="btn" data-act="staffrolego">Сохранить</button><button class="btn sec" style="margin-top:8px" data-act="staffopen">Назад</button>');
+}
+async function staffRoleGo(){
+  if(S.staffBusy||!S.staffCur)return;const v=id=>(($('#'+id)||{}).value||'').trim();
+  const from=v('sr_from'),to=v('sr_to'),dt=v('sr_date');
+  if(from===to){fieldError('#sr_to','Новая должность совпадает со старой.');return}
+  if(!dt){fieldError('#sr_date','Укажите дату.');return}
+  S.staffBusy=true;let r=null;
+  try{r=await rpc('ev_staff_role_change',{p_token:S.token,p_person:Number(S.staffCur.id),p_new_role:to,p_date:dt,p_from_role:from},15000)}catch(e){toast(e.net?'Нет связи, ничего не сохранено':'Ошибка сервера',6000)}
+  finally{S.staffBusy=false}
+  if(!r)return;if(!r.ok){toast(staffErr(r.error),7000);return}
+  toast(S.staffCur.name+': '+(STAFF_RN[to]||to)+' с '+ruDate(dt),6000);showStaff();
+}
+function staffOutForm(id){
+  const x=(S.staffList||[]).find(q=>String(q.id)===String(id));if(!x)return;S.staffCur=x;
+  overlay('<h2>Уволить</h2><p><b>'+esc(x.name)+'</b></p>'
+    +'<label class="f"><span>С какого дня закрыть доступ (сегодня — закрыть сразу)</span><input id="so_date" type="date" value="'+esc(omskToday())+'"></label>'
+    +'<label class="f"><span>Причина</span><input id="so_why" maxlength="200" placeholder="например, по собственному желанию"></label>'
+    +'<p class="hint">Вход закроется сразу: все телефоны сотрудника будут выбиты, PIN перестанет работать. История и начисления сохранятся.</p>'
+    +'<button class="btn" data-act="staffoutgo" style="background:var(--bad)">Уволить</button><button class="btn sec" style="margin-top:8px" data-act="staffopen">Назад</button>');
+}
+async function staffOutGo(){
+  if(S.staffBusy||!S.staffCur)return;const v=id=>(($('#'+id)||{}).value||'').trim();
+  const dt=v('so_date'),why=v('so_why');
+  if(!dt){fieldError('#so_date','Укажите дату.');return}
+  if(why.length<3){fieldError('#so_why','Напишите причину.');return}
+  S.staffBusy=true;let r=null;
+  try{r=await rpc('ev_staff_dismiss',{p_token:S.token,p_person:Number(S.staffCur.id),p_date:dt,p_reason:why},15000)}catch(e){toast(e.net?'Нет связи, ничего не сохранено':'Ошибка сервера',6000)}
+  finally{S.staffBusy=false}
+  if(!r)return;if(!r.ok){toast(staffErr(r.error),7000);return}
+  toast(S.staffCur.name+' — уволен(а), доступ закрыт',6000);showStaff();
+}
