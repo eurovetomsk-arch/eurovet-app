@@ -688,3 +688,9 @@ body.ui2 .srow.grow.ppl-done .ppl-badge{color:#1E7A3F;background:#CFEFD9;padding
 @media(min-width:1400px){
   html body.ui2 .ui2-home,html body.ui2 .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+/* 2.0.34: месяц у сотрудника */
+body.ui2 .month-card .srow.big b{font-size:22px}
+body.ui2 .month-card .mst{display:inline-block;margin-left:6px;font-size:12px;font-weight:700;color:var(--ev-soft)}
+body.ui2 .month-card .mst.ok{color:#1E7A3F}
+body.ui2 .month-card .mst.due{color:#9A5B00}

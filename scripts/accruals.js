@@ -312,6 +312,30 @@ function histHtml(){
   h+='<p class="hint" style="margin:8px 0 0">'+(d.more?'Показаны последние периоды. ':'')+'До 16.10.2026 начисления считались вручную и в приложении не показываются.</p></div>';
   return h;
 }
+/* 2.0.34: зарплата за месяц — две половины и итог (из ev_my_history, без новых расчётов) */
+function monthCardsHtml(){
+  const d=S.wkHistData;
+  if(!d){if(!S.wkHistErr&&!S.wkHistBusy){S.wkHistBusy=true;loadHist().finally(()=>{S.wkHistBusy=false;if(S.view==='work'&&!S.wkHist)paint()})}return ''}
+  const M=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'],g=new Map();
+  (d.periods||[]).forEach(p=>{const k=String(p.from).slice(0,7);if(!g.has(k))g.set(k,[]);g.get(k).push(p)});
+  const keys=[...g.keys()].sort().reverse().slice(0,2);
+  if(!keys.length)return '';
+  let h='';
+  keys.forEach(k=>{
+    const ps=g.get(k).slice().sort((a,b)=>String(a.from).localeCompare(String(b.from)));
+    const y=Number(k.slice(0,4)),m=Number(k.slice(5)),last=new Date(Date.UTC(y,m,0)).getUTCDate();
+    const half=(a,b)=>ps.find(p=>Number(String(p.from).slice(8))===a);
+    const p1=half(1),p2=half(16),tot=ps.reduce((q,p)=>q+Number(p.total||0),0);
+    const paidSet=new Set(((S.payouts&&S.payouts.periods)||[]).map(x=>String(x.from)));
+    const done=!!(p1&&p1.closed&&p2&&p2.closed);
+    const st=p=>!p?['ещё не начался','']:paidSet.has(String(p.from))?['✓ выплачено',' ok']:p.closed?['к выплате',' due']:['идёт период',''];
+    const row=(p,lab)=>{const z=st(p);return '<div class="srow"><span>'+lab+'</span><span><b>'+(p?money(Number(p.total||0)):'—')+'</b> <small class="mst'+z[1]+'">'+z[0]+'</small></span></div>'};
+    h+='<div class="card month-card"><div class="srow big"><span><b>'+M[m-1][0].toUpperCase()+M[m-1].slice(1)+' '+y+'</b><br><small>'+(done?'итого за месяц':'пока за месяц')+'</small></span><b>'+money(tot)+'</b></div>'
+      +row(p1,'1–15 '+['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][m-1])
+      +row(p2,'16–'+last+' '+['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][m-1])+'</div>';
+  });
+  return h;
+}
 function perLabel(f,t){const M=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'],d=new Date(f+'T00:00:00Z');return Number(f.slice(8))+'–'+Number(t.slice(8))+' '+M[d.getUTCMonth()]+' '+d.getUTCFullYear()}
 function workHtml(){
   const today=omskToday(),cs=perStart(today),f=S.wkFrom||cs,t=S.wkTo||perEnd(cs),r=S.work;
@@ -321,7 +345,7 @@ function workHtml(){
     +'<div class="dseg"><button class="'+(S.wkHist?'':'on')+'" data-act="wkper" data-from="'+cs+'" data-to="'+perEnd(cs)+'">Текущий период</button><button class="'+(S.wkHist?'on':'')+'" data-act="wkhist">История</button></div>'
     +(isHead()?'<button class="btn sec small" data-act="go" data-v="branch" style="margin:0 0 12px">← На главную</button>':'')
     +(canPrev?'':'<p class="hint" style="color:rgba(234,246,248,.72);margin:6px 2px 12px">Начисления до 16.10.2026 считались вручную и в приложении не показываются.</p>');
-  if(S.wkHist)h+=histHtml();
+  if(S.wkHist)h+=histHtml();else h+=monthCardsHtml();
   if(S.wkErr)return h+'<div class="card"><p>'+esc(S.wkErr)+'</p><button class="btn sec small" data-act="wkper" data-from="'+f+'" data-to="'+t+'">Повторить</button></div>';
   if(!r)return h+'<div class="card"><p class="hint">Загружаю…</p></div>';
   const sm=r.summary||{},own=r.own||{},ps2=r.periods||[];
