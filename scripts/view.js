@@ -701,9 +701,10 @@ document.addEventListener('click',async e=>{
     case'paydates':S.payDates=!S.payDates;paint();break;
     case'paydatesgo':payDatesGo();break;
     case'payopen':closeOv();S.pplMode=false;S.paySafe=false;showPay();break;
-    case'pplopen':S.pplId=d.id;paint();window.scrollTo(0,0);break;
-    case'pplback':S.pplId=null;paint();window.scrollTo(0,0);break;
+    case'pplopen':S.pplScroll=window.scrollY;S.pplId=d.id;paint();window.scrollTo(0,0);break;
+    case'pplback':{const y=S.pplScroll||0;S.pplId=null;paint();window.scrollTo(0,y);break}
     case'pplgrp':S.pplTab=d.k;paint();break;
+    case'pplst':S.pplSt=d.k;paint();break;
     case'pplsal':S.salPre=d.id;salAddForm();break;
     case'uitoggle':closeOv();if(uiNew())LS.set('ev_ui','old');else LS.del('ev_ui');S.pplMode=false;S.view='branch';render();window.scrollTo(0,0);toast(uiNew()?'Новый вид':'Прежний вид');break;
     case'salpayopen':{S.pplMode=false;const rg=salPayRange(S.salFrom,S.salTo);closeOv();if(rg)showPay(rg[0],rg[1]);else showPay();break}

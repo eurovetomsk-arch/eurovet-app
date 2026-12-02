@@ -768,16 +768,22 @@ function pplHtml(){
   const rows=pplRows(r),has=g=>rows.some(x=>pplHasGroup(x,g));
   let pt=S.pplTab||'all';if(pt!=='all'&&!has(pt))pt='all';
   const q=(S.paySearch||'').trim().toLowerCase();
-  const shown=rows.filter(x=>(pt==='all'||pplHasGroup(x,pt))&&(!q||String(x.name).toLowerCase().includes(q)));
+  const inGrp=rows.filter(x=>(pt==='all'||pplHasGroup(x,pt))&&(!q||String(x.name).toLowerCase().includes(q)));
+  const isOpen=x=>!x.closed&&!x.roster_only, isDone=x=>!!x.closed;
+  const st=S.pplSt||'open', nOpen=inGrp.filter(isOpen).length, nDone=inGrp.filter(isDone).length;
+  const shown=inGrp.filter(x=>st==='all'||(st==='done'?isDone(x):isOpen(x)));
+  const leftSum=inGrp.filter(isOpen).reduce((a,x)=>a+Math.max(0,Number(x.to_pay||0)),0);
   h+='<div class="card"><label class="f" style="margin:0 0 6px"><input id="paysr" class="srch" placeholder="Фамилия" autocomplete="off" value="'+esc(S.paySearch||'')+'"></label><div class="wktabs"><button class="chip'+(pt==='all'?' on':'')+'" data-act="pplgrp" data-k="all"><span>Все</span> <b>'+rows.length+'</b></button>'
-    +PPL_GRP.filter(g=>has(g[0])).map(g=>'<button class="chip'+(pt===g[0]?' on':'')+'" data-act="pplgrp" data-k="'+g[0]+'"><span>'+g[1]+'</span></button>').join('')+'</div>';
+    +PPL_GRP.filter(g=>has(g[0])).map(g=>'<button class="chip'+(pt===g[0]?' on':'')+'" data-act="pplgrp" data-k="'+g[0]+'"><span>'+g[1]+'</span></button>').join('')+'</div>'
+    +'<div class="wktabs ppl-st">'+[['open','Не рассчитаны',nOpen],['done','Рассчитаны',nDone],['all','Все',inGrp.length]].map(k=>'<button class="chip'+(st===k[0]?' on':'')+'" data-act="pplst" data-k="'+k[0]+'"><span>'+k[1]+'</span> <b>'+k[2]+'</b></button>').join('')+'</div>'
+    +(nOpen?'<div class="ppl-left"><span>Осталось рассчитать: '+nOpen+' чел.</span><b>'+money(leftSum)+'</b></div>':(nDone?'<div class="ppl-left ok"><span>Все рассчитаны ✓</span></div>':''));
   shown.forEach(x=>{
     const pr=x.parts||{},N=v=>Number(v||0),dop=N(pr.surcharge)+N(pr.extra);
     const kinds=PPL_ORDER.filter(k=>N(pr[k])&&k!=='surcharge'&&k!=='extra').map(k=>({admin:'админ',assistant:'ассистент',callcenter:'колл-центр',doctor:'врач',outsource:'аутсорс',fixed:'оклад'}[k]));
-    h+='<button class="srow grow" data-act="pplopen" data-id="'+x.id+'"><span><b>'+esc(x.name)+'</b>'+(S.person&&String(x.id)===String(S.person.id)?' <small>· это вы</small>':'')+'<br><small style="color:var(--mute)">'+(kinds.join(' + ')||esc(PPL_ROLE_NAME[x.roster_role]||''))+(dop?(kinds.length?' · ':'')+'доплаты '+money(dop):'')+(x.closed?' · ✓ рассчитан':'')+'</small></span><b>'+(x.roster_only?'Пока без начислений':money(N(x.accrued)))+' ›</b></button>';
+    h+='<button class="srow grow'+(x.closed?' ppl-done':'')+'" data-act="pplopen" data-id="'+x.id+'"><span><b>'+esc(x.name)+'</b>'+(S.person&&String(x.id)===String(S.person.id)?' <small>· это вы</small>':'')+'<br><small style="color:var(--mute)">'+(kinds.join(' + ')||esc(PPL_ROLE_NAME[x.roster_role]||''))+(dop?(kinds.length?' · ':'')+'доплаты '+money(dop):'')+'</small></span>'+(x.closed?'<b class="ppl-badge">✓ Рассчитан ›</b>':'<b>'+(x.roster_only?'Пока без начислений':money(N(x.to_pay!=null?x.to_pay:x.accrued)))+' ›</b>')+'</button>';
   });
-  if(!shown.length)h+='<p class="hint">Никого не найдено.</p>';
-  return h+'</div><p class="hint">Состав команды показан за выбранный период, включая сотрудников без начислений. Суммы совпадают с «Зарплатой»: расчёт один.</p>';
+  if(!shown.length)h+='<p class="hint">'+(st==='open'&&nDone?'Все рассчитаны.':'Никого не найдено.')+'</p>';
+  return h+'</div><p class="hint">Справа — сумма к выплате. Состав команды показан за выбранный период, включая сотрудников без начислений. Суммы совпадают с «Зарплатой»: расчёт один.</p>';
 }
 const PAY_ERR={forbidden:'Нет доступа',session:'Сессия закончилась, войдите заново',input:'Проверьте данные',closed:'Сотрудник уже рассчитан за этот период: сначала снимите отметку',period_open:'Период ещё не закончился: рассчитать можно после его конца',already:'Уже рассчитан',not_in_statement:'Нет в ведомости',over_debt:'Сумма больше долга',not_found:'Не найдено'};
 const payRow=id=>((S.pay&&S.pay.rows)||[]).find(z=>String(z.id)===String(id));
@@ -918,7 +924,12 @@ async function doPayClose(){
   try{
     const r=await rpc('ev_payroll_close',{p_token:S.token,p_from:S.payFrom,p_to:S.payTo,p_items:items,p_uid:S.payUid},20000);
     if(!r||!r.ok){toast(PAY_ERR[r&&r.error]||'Не удалось: '+(r&&r.error),7000);return}
-    S.paySel={};toast('Рассчитано: '+items.length);closeOv();await showPay(S.payFrom,S.payTo);
+    const one=items.length===1?payRow(items[0].person_id):null;
+    const backY=S.pplId!=null?(S.pplScroll||0):window.scrollY;
+    S.paySel={};S.pplId=null;closeOv();
+    toast(one?(one.name+' — рассчитан'):'Рассчитано: '+items.length,5000);
+    await showPay(S.payFrom,S.payTo);
+    requestAnimationFrame(()=>window.scrollTo(0,backY));
   }catch(e){toast(e.net?'Нет связи, ничего не сохранено. Нажмите ещё раз':'Ошибка сервера',6000)}
   finally{S.payBusy=false}
 }

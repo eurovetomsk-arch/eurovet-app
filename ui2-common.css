@@ -652,3 +652,11 @@ body.ui2 .vmc-infoline{padding:7px 0;border-top:1px solid var(--ev-line);color:v
 
 body.ui2 .ui2-role-tiles .ui2-role-tile.sm:last-child:nth-child(odd):not(.full){grid-column:auto}
 body.ui2 .ui2-role-tiles .ui2-role-tile.full{grid-column:1/-1}
+
+/* 2.0.30: список «Люди» — рассчитанные зелёные, остаток к расчёту */
+body.ui2 .ppl-st{margin-top:6px}
+body.ui2 .ppl-left{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:8px 0 4px;padding:10px 12px;border-radius:12px;background:#FFF4E5;border:1px solid #F2C27A;font-weight:700;color:#7A4B00}
+body.ui2 .ppl-left b{font-size:18px;white-space:nowrap}
+body.ui2 .ppl-left.ok{background:#E7F6EC;border-color:#9BD3AE;color:#1E6B3A}
+body.ui2 .srow.grow.ppl-done{background:#EAF7EE;border-radius:12px}
+body.ui2 .srow.grow.ppl-done .ppl-badge{color:#1E7A3F;background:#CFEFD9;padding:6px 10px;border-radius:999px;font-size:14px;white-space:nowrap}
