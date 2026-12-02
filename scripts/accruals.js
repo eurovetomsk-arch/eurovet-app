@@ -830,14 +830,14 @@ function moneyRulesTopContent(){
   const r=state?.result;
   if(!r)return '<div class="chk wait mrule-line" role="status">Проверяю правила денег…</div>';
   if(!r.ok)return '<button class="chk wait mrule-line" data-act="moneyrulestopretry">Не удалось проверить правила денег — повторить</button>';
-  const red=r.differences.length>0, changed=r.lines.length>0;
+  const diffs=r.differences.filter(x=>x&&x.issued!=null&&x.issued!==''), red=diffs.length>0, changed=r.lines.length>0;
   if(!red&&!changed)return '<div class="chk ok mrule-line" role="status"><span aria-hidden="true">🟢</span>Правила денег не менялись</div>';
   let html='<button class="chk '+(red?'bad':'warn')+' mrule-line" data-act="moneyrulestoptoggle" aria-expanded="'+state.open+'" aria-controls="mrule-details"><span aria-hidden="true">'+(red?'🔴':'🟡')+'</span>'
     +'<span class="mrule-label">'+(red?'Изменилась сумма за прошлый период':'Изменились правила денег — посмотреть')+'</span></button>';
   if(!state.open)return html;
   html+='<div class="card mrule-details" id="mrule-details">';
   const amount=value=>value==null?'—':money(Number(value));
-  if(red)html+='<ul>'+r.differences.map(x=>'<li>'+esc(x.person+' · было '+amount(x.issued)+' · стало '+amount(x.current))+'</li>').join('')+'</ul>';
+  if(red)html+='<ul>'+diffs.map(x=>'<li>'+esc(x.person+' · было '+amount(x.issued)+' · стало '+amount(x.current))+'</li>').join('')+'</ul>';
   if(changed){
     const start=state.page*moneyRulesPageSize, last=Math.min(start+moneyRulesPageSize,r.lines.length);
     html+='<ul class="mrule-list">'+r.lines.slice(start,last).map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>';
@@ -905,9 +905,7 @@ function payCloseForm(ids){
       +'<label class="f"><span>Выплачиваю сейчас, ₽</span><input class="pcash" data-pid="'+x.id+'" data-to="'+Number(x.to_pay)+'" data-paid="'+Number(x.paid)+'" data-acc="'+Number(x.accrued)+'" inputmode="decimal" value="'+fmtNum(def)+'"></label>'
       +'<div class="srow sub"><span>разница по периоду</span><b class="pdiff">'+sgn(Math.round((Number(x.paid)+def-Number(x.accrued))*100)/100)+'</b></div></div>'}).join('');
   overlay('<h2>Рассчитан за период</h2><p class="hint">'+ruDate(S.payFrom)+' — '+ruDate(S.payTo)+'. Укажите сумму текущей выплаты (0, если уже всё выплачено). Разница с начисленным запишется автоматически; сотрудник её не видит.</p>'+rows
-    +'<section id="pay-money-rules" class="card" style="overflow-wrap:anywhere"></section>'
     +'<button class="btn" data-act="payclosego" style="margin-top:8px">Отметить: рассчитан</button><button class="btn sec" style="margin-top:8px" data-act="paycardback">Назад</button>');
-  loadMoneyRules();
   document.querySelectorAll('.pcash').forEach(el=>el.addEventListener('input',()=>{const v=num(el.value)||0,d=Math.round((Number(el.dataset.paid)+v-Number(el.dataset.acc))*100)/100;const o=el.closest('.person').querySelector('.pdiff');if(o)o.textContent=sgn(d)}));
 }
 async function doPayClose(){
