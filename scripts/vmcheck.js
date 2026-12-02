@@ -22,7 +22,7 @@ const vmcBranch=b=>((typeof BRANCHES!=='undefined'&&BRANCHES.find(x=>x.id===b))|
 function vmcQ(){try{const a=JSON.parse(localStorage.getItem(VMC_QKEY)||'[]');return Array.isArray(a)?a.filter(x=>x&&typeof x.branch==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x.date||'')):[]}catch(e){return[]}}
 function vmcQSave(a){try{localStorage.setItem(VMC_QKEY,JSON.stringify(a.slice(-20)))}catch(e){}}
 function vmcMessage(rows){
-  const bad=(rows||[]).filter(r=>r.verdict==='mismatch'||r.verdict==='no_data');if(!bad.length)return '';
+  const bad=(rows||[]).filter(r=>!r.accepted&&(r.verdict==='mismatch'||r.verdict==='no_data'));if(!bad.length)return '';
   return bad.map(r=>r.verdict==='mismatch'
     ?(vmcIsFix(r.field)
       ?'<b>'+vmcLabel(r.field)+'.</b> В отчёте '+vmcVal(r.field,r.report)+', в Vetmanager '+vmcVal(r.field,r.vm)+' — '+vmcFixNote(r.report,r.vm)+'. Исправьте отчёт или напишите причину руководителю.'
@@ -45,6 +45,13 @@ async function vmcAfterSubmit(branch,date,version){
     const rows=await vmcStatus(branch,date,version);
     if(rows){const m=vmcMessage(rows);if(m)vmcShow(m);return}
   }
+}
+async function loadReportVmDecisions(branch,date){
+  const token=S.token,form=S.form;
+  const rows=await vmcStatus(branch,date,S.ctx?.current?.version);
+  if(S.token!==token||S.form!==form||S.branch!==branch||S.date!==date||S.view!=='form')return;
+  const value=(rows||[]).filter(x=>x.accepted).map(x=>vmcLabel(x.field)+' — принято руководителем').join(' · ');
+  if(value!==S.reportVmDecisions){S.reportVmDecisions=value;paint()}
 }
 function vmcShow(html){
   const old=document.getElementById('vmcbox');if(old)old.remove();
@@ -100,13 +107,13 @@ document.addEventListener('click',async ev=>{
   const el=ev.target.closest&&ev.target.closest('[data-vmact]');if(!el)return;
   if(el.dataset.vmact==='close'){const b=document.getElementById('vmcbox');if(b)b.remove();return}
   if(el.dataset.vmact==='accres'){
-    const why=prompt('Причина (не короче 5 знаков): почему это нормально');if(!why||why.trim().length<5){if(why!==null)toast('Причина слишком короткая');return}
+    const why=await askField('Принять проверку','Причина',{error:v=>v.length>=5?'':'Напишите причину, минимум 5 символов.'});if(why===null)return;
     try{const r=await rpc('ev_access_resolve',{p_token:S.token,p_key:el.dataset.key,p_reason:why.trim()},10000);toast(r&&r.ok?'Записано':'Не удалось записать');if(r&&r.ok)await loadAccFlags()}
     catch(e){toast(e.net?'Нет связи':'Ошибка сервера')}
     return;
   }
   if(el.dataset.vmact==='resolve'){
-    const why=prompt('Причина (не короче 5 знаков): почему это расхождение допустимо');if(!why||why.trim().length<5){if(why!==null)toast('Причина слишком короткая');return}
+    const why=await askField('Принять расхождение','Почему расхождение допустимо',{error:v=>v.length>=5?'':'Напишите причину, минимум 5 символов.'});if(why===null)return;
     try{const r=await rpc('ev_vm_check_resolve',{p_token:S.token,p_check_id:Number(el.dataset.id),p_reason:why.trim()},10000);
       toast(r&&r.ok?'Решение записано':r&&r.error==='stale'?'Данные уже обновились, откройте Контроль заново':'Не удалось записать');if(r&&r.ok)await loadVmFlags()}
     catch(e){toast(e.net?'Нет связи':'Ошибка сервера')}

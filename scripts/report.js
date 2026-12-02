@@ -88,25 +88,28 @@ function compute(){
 }
 
 function validate(){
-  const f=S.form,errs=[];
-  const need=(k,l)=>{const v=num(f[k]);if(v==null||isNaN(v))errs.push(l)};
+  const f=S.form,errs=[],fields=[];
+  const bad=(path,message)=>{errs.push(message);fields.push([path,message])};
+  const need=(k,l)=>{const v=num(f[k]);if(v==null||isNaN(v))bad(k,'Заполните поле '+l)};
   if(!Object.keys(f.admins).length)errs.push('Отметьте, кто работал администратором');
   need('total','«Клиника общая»');need('cash','«Нал клиники»');need('cashless','«Безнал клиники»');need('open','«Начало смены»');need('close','«Итог инкассации»');
   // 2872: an unavailable handover must not prevent the daily report.
   const LBL={ph_val:'Вал аптеки',ph_cash:'Нал аптеки',ph_cashless:'Безнал аптеки',adv_cash:'Аванс принят наличными',debt:'Долг клиентов',repaid:'Погашен прошлый долг',adv_cashless:'Аванс принят безналично',adv_out:'Аванс списан',comp:'Компенсация клиенту',cert:'Оплата сертификатом'};
-  Object.keys(LBL).forEach(k=>{if(isNaN(num(f[k])))errs.push('Некорректное число в поле «'+LBL[k]+'»')});
-  Object.entries(f.doctors).forEach(([id,d])=>{const v=num(d.val);if(v==null||isNaN(v))errs.push('Не заполнен вал врача: '+(docName(id)||id))});
-  f.others.forEach((o,i)=>{const v=num(o.val);if(!o.title.trim()||v==null||isNaN(v))errs.push('Строка «не из списка» №'+(i+1)+': нужно название и сумма')});
-  f.expenses.forEach((e,i)=>{const v=num(e.amount);if(!e.article||v==null||isNaN(v))errs.push('Расход №'+(i+1)+': выберите статью и введите сумму');
+  Object.keys(LBL).forEach(k=>{if(isNaN(num(f[k])))bad(k,'Некорректное число в поле «'+LBL[k]+'»')});
+  Object.entries(f.doctors).forEach(([id,d])=>{const v=num(d.val);if(v==null||isNaN(v))bad('doctors.'+id+'.val','Не заполнен вал врача: '+(docName(id)||id))});
+  f.others.forEach((o,i)=>{const v=num(o.val);if(!o.title.trim())bad('others.'+i+'.title','Введите название.');
+    if(v==null||isNaN(v))bad('others.'+i+'.val','Введите сумму.')});
+  f.expenses.forEach((e,i)=>{const v=num(e.amount);if(!e.article)bad('expenses.'+i+'.article','Выберите статью расхода.');
+    if(v==null||isNaN(v))bad('expenses.'+i+'.amount','Введите сумму расхода.');
     if(isRet(e.article)&&e.method!=='cash'&&e.method!=='noncash')errs.push('Расход №'+(i+1)+': выберите, как вернули деньги — наличными или безналично');
-    if(e.article==='Другое'&&(e.comment||'').trim().length<3)errs.push('Расход №'+(i+1)+' «Другое»: напишите в комментарии, на что потрачено')});
-  if((N(f.comp)>0||N(f.cert)>0)&&!(f.nc_comment||'').trim())errs.push('Компенсация / сертификат: укажите причину (без ФИО клиента)');
+    if(e.article==='Другое'&&(e.comment||'').trim().length<3)bad('expenses.'+i+'.comment','Напишите в комментарии, на что потрачено.')});
+  if((N(f.comp)>0||N(f.cert)>0)&&!(f.nc_comment||'').trim())bad('nc_comment','Укажите причину компенсации или оплаты сертификатом, без ФИО клиента.');
   Object.entries(f.assistants).forEach(([k,a])=>{if(!isFinite(a.fn)||!isFinite(a.fx))errs.push('Фиксации ассистента')});
   const calc=compute();
   const red=calc.checks.filter(c=>c.ready&&!c.ok);
-  if(red.length&&!f.diff_reason.trim())errs.push('Есть расхождения — напишите причину внизу формы');
-  if(S.ctx.current&&f.corr_reason.trim().length<corrMin())errs.push(S.headFix?'Причина исправления — не короче '+HEAD_REASON_MIN+' знаков (сейчас '+f.corr_reason.trim().length+'): что исправили и почему':'Отчёт уже сдан — укажите причину исправления');
-  return{errs,calc,red};
+  if(red.length&&!f.diff_reason.trim())bad('diff_reason','Укажите причину расхождений.');
+  if(S.ctx.current&&f.corr_reason.trim().length<corrMin())bad('corr_reason',S.headFix?'Причина исправления — не короче '+HEAD_REASON_MIN+' знаков (сейчас '+f.corr_reason.trim().length+'): что исправили и почему':'Отчёт уже сдан — укажите причину исправления');
+  return{errs,fields,calc,red};
 }
 const aNm=n=>String(n==null?'':n).replace(/\s+[А-ЯЁ]\.(?:\s?[А-ЯЁ]\.)?$/,'');
 const docName=id=>{const d=S.ctx&&S.ctx.doctors.find(x=>String(x.id)===String(id));return d&&d.name};
@@ -200,7 +203,12 @@ async function submit(){
     if(pending)await pending;
     if(S.view!=='form'||!form||S.form!==form)return;
     const v=validate();
-    if(v.errs.length){S.formErrors=v.errs.slice();render();setTimeout(()=>{const e=document.getElementById('form-errors');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})},0);overlay('<h2>Что нужно заполнить</h2><ul>'+v.errs.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><button class="btn" data-act="ovclose">Вернуться к отчёту</button>');toast('Не заполнено: '+v.errs[0],6000);return}
+    if(v.errs.length){
+      S.formErrors=v.errs.slice();render();
+      const visible=v.fields.map(([path,message])=>[$('#app [data-p="'+CSS.escape(path)+'"]'),message]).filter(([el])=>el);
+      if(visible.length){visible.forEach(([el,message],i)=>fieldError(el,message,i===0));return}
+      overlay('<h2>Что нужно заполнить</h2><ul>'+v.errs.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><button class="btn" data-act="ovclose">Вернуться к отчёту</button>');return;
+    }
     S.formErrors=[];
     if(!Object.keys(S.form.assistants).length&&S.form.no_assistant!==true){
       overlay('<h2>В смене не было ассистента?</h2><p class="hint">Подтвердите это отдельно или вернитесь к форме и добавьте ассистента. Без выбора отчёт не отправится.</p><button class="btn" data-act="assistantnone">Да, не было</button><button class="btn sec" style="margin-top:8px" data-act="assistantadd">Добавить ассистента</button>');
@@ -305,19 +313,20 @@ async function repBackToForm(){
 
 function summaryText(d){
   const L=[];const bt=(BRANCHES.find(b=>b.id===d.branch)||{}).title;
+  const amount=v=>fmtNum(v??0);
   L.push('ЕВРОВЕТ '+bt+' — '+ruDate(d.date));
   L.push('Админ: '+d.admins.map(a=>a.name+(a.came?' (пришёл '+a.came+')':'')+(a.left?' (ушёл '+a.left+')':'')).join(', '));
   if(d.no_doctor)L.push('Врача в смене не было — подтверждено администратором');
-  d.doctors.forEach(x=>L.push(x.name+': '+x.val));
-  d.others.forEach(x=>L.push(x.title+': '+x.val));
-  L.push('Клиника общая: '+d.total+(d.date>=CFG.debtRuleFrom&&d.debt>0?' (все счета, в т.ч. не оплачено '+d.debt+')':''));L.push('Нал: '+d.cash+'  Безнал: '+d.cashless);
-  L.push('Аптека: вал '+d.pharmacy.val+', нал '+d.pharmacy.cash+', безнал '+d.pharmacy.cashless);
-  L.push('Касса на начало смены: '+d.cashbox.opening);
-  d.cashbox.expenses.forEach(e=>L.push('Расход '+e.article+': '+e.amount+(isRet(e.article)?(e.method==='noncash'?' безналично (из кассы не вычитается)':' наличными'):'')+(e.comment?' ('+e.comment+')':'')));
-  if(d.debt>0||d.debt_repaid>0)L.push('Долги клиентов: не оплачено '+(d.debt||0)+(d.debt_comment?' ('+d.debt_comment+')':'')+', погашено прошлых '+(d.debt_repaid||0));
-  if(d.noncash)L.push('Без денег в кассе: компенсации '+d.noncash.bonus+', сертификаты '+d.noncash.certificate+' ('+d.noncash.comment+')');
-  if(d.advance_cash!=null||d.advance_cashless!=null||d.advance_out!=null)L.push('Аванс: принят нал '+(d.advance_cash||0)+', безнал '+(d.advance_cashless||0)+', списан '+(d.advance_out||0));
-  L.push('Инкасс. итог: '+d.cashbox.closing);
+  d.doctors.forEach(x=>L.push(x.name+': '+amount(x.val)));
+  d.others.forEach(x=>L.push(x.title+': '+amount(x.val)));
+  L.push('Клиника общая: '+amount(d.total)+(d.date>=CFG.debtRuleFrom&&d.debt>0?' (все счета, в т.ч. не оплачено '+amount(d.debt)+')':''));L.push('Нал: '+amount(d.cash)+'  Безнал: '+amount(d.cashless));
+  L.push('Аптека: вал '+amount(d.pharmacy.val)+', нал '+amount(d.pharmacy.cash)+', безнал '+amount(d.pharmacy.cashless));
+  L.push('Касса на начало смены: '+amount(d.cashbox.opening));
+  d.cashbox.expenses.forEach(e=>L.push('Расход '+e.article+': '+amount(e.amount)+(isRet(e.article)?(e.method==='noncash'?' безналично (из кассы не вычитается)':' наличными'):'')+(e.comment?' ('+e.comment+')':'')));
+  if(d.debt>0||d.debt_repaid>0)L.push('Долги клиентов: не оплачено '+amount(d.debt)+(d.debt_comment?' ('+d.debt_comment+')':'')+', погашено прошлых '+amount(d.debt_repaid));
+  if(d.noncash)L.push('Без денег в кассе: компенсации '+amount(d.noncash.bonus)+', сертификаты '+amount(d.noncash.certificate)+' ('+d.noncash.comment+')');
+  if(d.advance_cash!=null||d.advance_cashless!=null||d.advance_out!=null)L.push('Аванс: принят нал '+amount(d.advance_cash)+', безнал '+amount(d.advance_cashless)+', списан '+amount(d.advance_out));
+  L.push('Инкасс. итог: '+amount(d.cashbox.closing));
   d.assistants.forEach(a=>L.push('Ассистент '+aNm(a.name)+': фикс. '+a.fix_normal+', рентген '+a.fix_xray+(a.came?', пришёл '+a.came:'')+(a.left?', ушёл '+a.left:'')));
   if(d.no_assistant)L.push('Ассистентов в смене не было — подтверждено администратором');
   if(typeof trapSummaryLines==='function')trapSummaryLines(d).forEach(x=>L.push(x));
@@ -459,6 +468,16 @@ function updateTransitCheck(){
   e.innerHTML='<i>'+(!ready?'…':ok?'✓':'!')+'</i><div><b>'+(!ready?'Ожидается сумма в отчёте':ok?'Инкассация сошлась':'Инкассация не сошлась')+'</b><br><small>Ожидается '+money(expected)+' · в отчёте '+money(declared)+(ready?' · разница '+money(diff):'')+'</small></div>';
 }
 
+function reportCashActivity(){
+  const result=S.transit;
+  if(!result||result.branch!==S.branch||result.date!==S.date||!result.activity?.length)return '';
+  const labels={pickup_received:'Руководитель забрал',pickup_corrected:'Руководитель исправил сумму',
+    pickup_cancelled:'Руководитель отменил запись',receipt_confirmed:'Руководитель подтвердил',
+    receipt_disputed:'Руководитель указал расхождение'};
+  return '<details class="person"><summary>Движение инкассации</summary>'+result.activity.filter(x=>labels[x.kind]).map(x=>
+    '<div class="srow"><span>'+labels[x.kind]+(x.at?' · '+esc(hmOmsk(x.at)):'')+'</span><b>'+
+    money(Number(x.amount))+(x.kind==='receipt_disputed'&&x.actual!=null?' → '+money(Number(x.actual)):'')+'</b></div>').join('')+'</details>';
+}
 function viewForm(){
   if(S.nosub)return nosubHtml();
   if(handoverGate())return handoverHtml()||'<div class="card"><h2>Приёмка кассы</h2><p class="hint">Проверяем принятую сумму…</p></div>';
@@ -546,6 +565,7 @@ function viewForm(){
       '<small>'+(pickup.included?'Сумма указана в расходах отчёта.':'Сверьте с уже внесёнными расходами отчёта.')+'</small></div></div>';
   }else if(!S.roHead&&!lockedPickup)h+='<p class="hint">Сумму в расходе введите сами.</p>';
   h+='<div id="transit-check" class="chk wait"></div>';
+  h+=reportCashActivity();
   if(!S.roHead)h+='<button class="btn sec small" data-act="transitgive">'+(txActive?'Инкассация записана · Исправить':pickup.show?'Отдал другую инкассацию':'Отдал инкассацию')+'</button>';
   f.expenses.forEach((e,i)=>{
     if(e.head_pickup===true){
@@ -578,7 +598,7 @@ function viewForm(){
   h+='<div class="card k-misc"><h2>Прочее</h2><label class="f"><span>Примечание</span><textarea data-p="note" rows="2">'+esc(f.note)+'</textarea></label>'+
     '</div>';
 
-  h+='<div class="card k-check" id="chkcard"><h2>Проверка'+hbtn('checks')+'</h2><div id="checks"></div>'+
+  h+='<div class="card k-check" id="chkcard"><h2>Проверка'+hbtn('checks')+'</h2><p class="hint" aria-live="polite">'+esc(S.reportVmDecisions||'')+'</p><div id="checks"></div>'+
     '<label class="f"><span>Причина расхождения (обязательно, если есть красные пункты)'+hbtn('diff')+'</span><textarea data-p="diff_reason" rows="2">'+esc(f.diff_reason)+'</textarea></label>';
   if(c.current)h+='<label class="f"><span>Причина исправления отчёта'+(S.headFix?' (не короче '+HEAD_REASON_MIN+' знаков)':'')+'</span><textarea data-p="corr_reason" rows="2">'+esc(f.corr_reason)+'</textarea></label>';
   h+='</div>';

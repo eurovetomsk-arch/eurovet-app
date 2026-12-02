@@ -10,7 +10,7 @@ const AN_MON=['Январь','Февраль','Март','Апрель','Май'
 const AN_GEN=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 const AN_PRE=['январе','феврале','марте','апреле','мае','июне','июле','августе','сентябре','октябре','ноябре','декабре'];
 const anOmskToday=()=>{try{return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Omsk'}).format(new Date())}catch(e){return new Date().toISOString().slice(0,10)}};
-const anRub=n=>n==null?'—':Number(n).toLocaleString('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:0})+' ₽';
+const anRub=n=>n==null?'—':money(Number(n));
 const anInt=n=>n==null?'—':Number(n).toLocaleString('ru-RU');
 const anD=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?{y:+m[1],m:+m[2],d:+m[3]}:null};
 const anLast=(y,m)=>new Date(Date.UTC(y,m,0)).getUTCDate();

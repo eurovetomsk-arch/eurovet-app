@@ -5,7 +5,7 @@ const CFG={
   key:window.STAGE1?.key||'',
   tol:10,
   debtRuleFrom:'2026-11-29', // L39: с этой даты «Клиника общая» = все счета дня как в Vetmanager, вместе с неоплаченным                // допустимая погрешность включительно, ₽
-  appVer:'2.0.26'
+  appVer:'2.0.27'
 };
 const BRANCHES=[
   {id:'marksa',title:'Маркса, 45'},
@@ -66,15 +66,63 @@ function num(s){ // null — пусто; NaN — некорректно
   if(!/^-?\d+(\.\d{0,2})?$/.test(t))return NaN;
   return Number(t);
 }
-function fmtNum(s){ // пробелы между тысячами: 12 332,50 (хранится как введено, разбор — num())
-  let v=String(s==null?'':s);const neg=v.trim().charAt(0)==='-';
-  v=v.replace(/[^\d.,]/g,'');
-  const m=v.search(/[.,]/);
-  let ip=m<0?v:v.slice(0,m),dp=m<0?'':v.slice(m+1).replace(/[^\d]/g,'').slice(0,2);
-  const sep=m<0?'':v.charAt(m);
-  ip=ip.replace(/^0+(?=\d)/,'').replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');
-  return (neg?'-':'')+ip+(m<0?'':sep+dp);
+function fmtNum(s){
+  const raw=String(s??'');
+  const parts=/^(-?)(\d*)(?:[.,](\d{0,2}))?$/.exec(raw.replace(/\s/g,''));
+  if(!parts)return raw;
+  const [,sign,whole,cents]=parts;
+  const integer=(whole||((cents!==undefined)?'0':'')).replace(/^0+(?=\d)/,'').replace(/\B(?=(\d{3})+(?!\d))/g,'\u00A0');
+  return sign+integer+(cents===undefined?'':','+(cents?cents.padEnd(2,'0'):''));
 }
+const amountPadding=new WeakMap();
+const moneyInput=el=>el?.matches?.('input[inputmode="decimal"]:not([data-dose-input]):not([id^="dose-"])');
+function formatAmountInput(el,event){
+  if(event?.isComposing)return;
+  let raw=el.value;
+  const cursor=el.selectionStart??raw.length;
+  const isEdit=event?.inputType==='insertText'||event?.inputType?.startsWith('delete');
+  if(isEdit&&amountPadding.has(el)&&cursor<raw.length&&raw.endsWith('0'))raw=raw.slice(0,-1);
+  const compact=raw.replace(/\s/g,'');
+  const prefix=raw.slice(0,cursor).replace(/\s/g,'');
+  const logical=prefix.length+(/^-?[.,]/.test(prefix)?1:0);
+  const formatted=fmtNum(raw);
+  if(/^-?\d*[.,]\d$/.test(compact))amountPadding.set(el,true);
+  else amountPadding.delete(el);
+  if(formatted===el.value)return;
+  el.value=formatted;
+  let next=0,count=0;
+  while(next<formatted.length&&count<logical){if(!/\s/.test(formatted[next]))count++;next++}
+  if(el.selectionStart!==null)el.setSelectionRange(next,next);
+}
+let fieldErrorId=0;
+function clearFieldError(el){
+  const note=el?.fieldErrorNote;
+  if(!note)return;
+  note.remove();delete el.fieldErrorNote;
+  const ids=(el.getAttribute('aria-describedby')||'').split(/\s+/).filter(id=>id&&id!==note.id);
+  if(ids.length)el.setAttribute('aria-describedby',ids.join(' '));else el.removeAttribute('aria-describedby');
+  el.removeAttribute('aria-invalid');
+}
+function fieldError(field,message,focus=true){
+  const el=typeof field==='string'?$(field):field;
+  if(!el||el.type==='hidden'){if(focus)toast(message);return;}
+  clearFieldError(el);
+  const note=document.createElement('small');
+  note.className='field-error';note.id='field-error-'+(++fieldErrorId);note.setAttribute('role','alert');note.textContent=message;
+  el.after(note);el.fieldErrorNote=note;
+  el.setAttribute('aria-invalid','true');
+  el.setAttribute('aria-describedby',[(el.getAttribute('aria-describedby')||''),note.id].filter(Boolean).join(' '));
+  if(focus){el.focus({preventScroll:true});el.scrollIntoView({block:'nearest'});}
+}
+document.addEventListener('input',event=>{
+  const field=event.target;
+  if(event.isComposing)return;
+  clearFieldError(field);
+  if(moneyInput(field))formatAmountInput(field,event);
+},true);
+document.addEventListener('change',event=>{
+  if(event.target.matches('select,input[type="date"],input[type="file"]'))clearFieldError(event.target);
+},true);
 const N=s=>{const v=num(s);return(v==null||isNaN(v))?0:v};
 const ruDate=d=>d.split('-').reverse().join('.');
 const hmOmsk=t=>{try{return new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Omsk',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(t))}catch(e){return ''}};

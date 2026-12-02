@@ -8,8 +8,8 @@ function savedLoginNumber(){try{const v=localStorage.getItem(LOGIN_NUM_KEY);retu
 function applySavedNumber(){const n=savedLoginNumber();if(n){S.loginScreen='keypad';S.loginStep='pin';S.loginNumber=n;S.loginPin='';S.loginRemembered=true;return true}S.loginRemembered=false;return false}
 async function doLogin(pin){
   const number=S.loginNumber||'';const shared=false; /* 2.0: галочки «общее устройство» нет — автовыход у всех, кроме руководителя */
-  if(!/^\d{3}$/.test(number)){toast('Личный номер — 3 цифры');return}
-  if(!/^\d{6}$/.test(pin)){toast('PIN — 6 цифр');return}
+  if(!/^\d{3}$/.test(number)){fieldError('.ui2-digits','Введите 3 цифры личного номера.');return}
+  if(!/^\d{6}$/.test(pin)){fieldError('.ui2-dots','Введите 6 цифр PIN.');return}
   S.busy=true;render();
   try{
     const r=await rpc('ev_login_number',{p_number:number,p_pin:pin,p_device:DEV,p_shared:shared},10000);
@@ -19,7 +19,8 @@ async function doLogin(pin){
     if(r.ok&&personRoles(r.person).length===0){rpc('ev_logout',{p_token:r.token}).catch(()=>{});S.loginPin='';S.busy=false;toast('Для вашей роли экран в приложении не предусмотрен.',7000);render();return}
     if(r.ok){try{localStorage.setItem(LOGIN_NUM_KEY,number)}catch(e){}S.loginRemembered=true;S.token=r.token;S.person=r.person;S.shared=shared;touchAct();S.busy=false;S.view='branch';render();flush(true);birthdayCheck();return}
     const m={bad_pin:'Неверный PIN'+(r.attempts_left!=null?'. Осталось попыток: '+r.attempts_left:''),locked:'Слишком много ошибок. Вход закрыт на 15 минут.',expired:'Срок PIN истёк — обратитесь к руководителю.',no_access:'Нет доступа. Обратитесь к руководителю.'};
-    toast(m[r.error]||'Ошибка входа',6000);
+    S.loginPin='';S.busy=false;render();
+    fieldError('.ui2-dots',m[r.error]||'Ошибка входа');return;
   }catch(e){toast(e.net?'Нет связи с сервером. Проверьте интернет.':'Ошибка сервера ('+e.http+')',6000)}
   S.loginPin='';S.busy=false;render();
 }
@@ -108,7 +109,7 @@ function acceptHandover(){
   const actual=num(el&&el.value);
   if(!h||h.mode==='off'){toast('Контроль приёмки ещё не включён');return}
   if(!h.can_accept){toast('Приёмку подписывает администратор под своей фамилией');return}
-  if(actual==null||isNaN(actual)||actual<0){toast('Впишите фактически принятую сумму');return}
+  if(actual==null||isNaN(actual)||actual<0){fieldError(el,'Введите фактически принятую сумму.');return}
   if(!h.source){toast('Нет подтверждённого итога предыдущего отчёта. Приёмку пока нельзя подписать.',6000);return}
   if(handoverPending(S.branch,S.date)){toast('Эта приёмка уже ждёт отправки');return}
   S.handoverQueue.push({kind:'accept',uid:uid(),actor_id:String(S.person.id),actor_name:S.person.name||'',branch:S.branch,date:S.date,actual:r2(actual),source_fingerprint:h.source.fingerprint,client_time:new Date().toISOString(),status:'new'});
@@ -120,8 +121,8 @@ function handoverCorrectForm(){
 }
 function handoverCorrectGo(eventId){
   const actual=num((document.getElementById('ho-correct-actual')||{}).value),reason=((document.getElementById('ho-correct-reason')||{}).value||'').trim();
-  if(actual==null||isNaN(actual)||actual<0){toast('Впишите фактически принятую сумму');return}
-  if(reason.length<3){toast('Напишите причину исправления');return}
+  if(actual==null||isNaN(actual)||actual<0){fieldError('#ho-correct-actual','Введите фактически принятую сумму.');return}
+  if(reason.length<3){fieldError('#ho-correct-reason','Напишите причину исправления, минимум 3 символа.');return}
   S.handoverQueue.push({kind:'correction',uid:uid(),actor_id:String(S.person.id),actor_name:S.person.name||'',branch:S.branch,date:S.date,event_id:Number(eventId),actual:r2(actual),reason,client_time:new Date().toISOString(),status:'new'});
   saveHandoverQueue();syncOpeningFromHandover();closeOv();render();flushHandover();
 }
@@ -132,6 +133,7 @@ function handoverCorrectGo(eventId){
 async function openBranch(id,opts){
   closeOv();
   const asAdmin=!!(opts&&opts.asAdmin),headView=isHead()&&!asAdmin;
+  S.reportVmDecisions='';
   S.roHead=false;S.headFix=false;S.nosub=false;S.nosubInfo=null;S.subAdmin=asAdmin;
   if(!isHead()){S.date=omskToday();S.dateManual=false;}
   S.branch=id;S.busy=true;render();
@@ -163,7 +165,7 @@ async function openBranch(id,opts){
   }
   if(headView){
     S.roHead=true;S.handover=null;S.form=formFromReport(ctx.current.data);S.draftTs=null;S.busy=false;S.view='form';S.flags=null;render();window.scrollTo(0,0);
-    loadFlags(id,S.date);
+    loadFlags(id,S.date);loadTransit(id,S.date);loadReportVmDecisions(id,S.date);
     return;
   }
   S.handover=S.ctxOffline?null:{branch:id,date:S.date,loading:true,ctx:null,actual:'',error:null,offline:false};
@@ -174,7 +176,7 @@ async function openBranch(id,opts){
   else S.form=freshForm();
   S.busy=false;S.view='form';S.flags=null;render();
   if(!S.ctxOffline)loadTransit(id,S.date);
-  if(ctx.current&&!S.ctxOffline)loadFlags(id,S.date);
+  if(ctx.current&&!S.ctxOffline){loadFlags(id,S.date);loadReportVmDecisions(id,S.date)}
   if(!S.ctxOffline)loadHandover();
 }
 
@@ -220,8 +222,8 @@ function loginSlogan(d=new Date()){
   return UI2.sloganRotate===false?a[0]:a[deviceDayOfYear(d)%a.length];
 }
 function loginBoxes(){
-  if(S.loginStep==='number')return '<div class="ui2-field-label">Личный номер — 3 цифры</div><div class="ui2-digits" aria-label="Введено цифр: '+S.loginNumber.length+'">'+[0,1,2].map(i=>'<span class="'+(i===S.loginNumber.length?'cur':'')+'">'+esc(S.loginNumber[i]||'')+'</span>').join('')+'</div>';
-  return '<div class="ui2-field-label">PIN — 6 цифр</div><div class="ui2-dots" aria-label="Введено цифр PIN: '+S.loginPin.length+'">'+[0,1,2,3,4,5].map(i=>'<i class="'+(i<S.loginPin.length?'on':'')+'"></i>').join('')+'</div><div class="ui2-numrow">номер <b>'+esc(S.loginNumber)+'</b> '+(S.loginRemembered?'<button data-act="loginnotme">Это не я</button>':'<button data-act="loginchange">изменить</button>')+'</div>'
+  if(S.loginStep==='number')return '<div class="ui2-field-label">Личный номер — 3 цифры</div><div class="ui2-digits" tabindex="-1" aria-label="Введено цифр: '+S.loginNumber.length+'">'+[0,1,2].map(i=>'<span class="'+(i===S.loginNumber.length?'cur':'')+'">'+esc(S.loginNumber[i]||'')+'</span>').join('')+'</div>';
+  return '<div class="ui2-field-label">PIN — 6 цифр</div><div class="ui2-dots" tabindex="-1" aria-label="Введено цифр PIN: '+S.loginPin.length+'">'+[0,1,2,3,4,5].map(i=>'<i class="'+(i<S.loginPin.length?'on':'')+'"></i>').join('')+'</div><div class="ui2-numrow">номер <b>'+esc(S.loginNumber)+'</b> '+(S.loginRemembered?'<button data-act="loginnotme">Это не я</button>':'<button data-act="loginchange">изменить</button>')+'</div>'
     +'<div class="ui2-field-label" style="margin-top:10px;opacity:.7;font-weight:600">Автоматический выход через 30 минут без действий (кроме руководителя).</div>';
 }
 function loginPad(){return '<div class="ui2-pad">'+['1','2','3','4','5','6','7','8','9'].map(n=>'<button data-act="logindigit" data-n="'+n+'">'+n+'</button>').join('')+'<button class="blank" tabindex="-1" aria-hidden="true"></button><button data-act="logindigit" data-n="0">0</button><button class="del" data-act="logindel" aria-label="Стереть">⌫</button></div>'}
@@ -246,6 +248,7 @@ function refreshLoginKeypad(){
 }
 function loginKeyPress(act,n){
   if(S.view!=='login'||S.loginScreen!=='keypad'||S.busy)return;
+  clearFieldError($(S.loginStep==='number'?'.ui2-digits':'.ui2-dots'));
   if(act==='logindel'){
     if(S.loginStep==='pin'){S.loginPin=S.loginPin.slice(0,-1);if(!S.loginPin.length&&S.loginNumber.length<3)S.loginStep='number'}
     else S.loginNumber=S.loginNumber.slice(0,-1);

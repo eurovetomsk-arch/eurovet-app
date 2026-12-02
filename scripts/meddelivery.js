@@ -102,7 +102,11 @@ async function mddClose(){
   if(MDD.busy)return;const rows=mddDeliverRows();
   const marks=rows.map(r=>{const m=mddDm0(r.item),d=m.d===''?0:Math.max(0,Math.min(r.qty,Number(m.d)||0));const left=r.qty-d;
     return {item:r.item,qty:r.qty,delivered:d,rest:left>0?m.rest:null,reason:left>0&&m.rest==='drop'?m.reason:null,note:left>0&&m.rest==='drop'&&m.reason==='other'?(m.note||'').trim():null}});
-  if(!mddMarksOk(marks)){toast('Для «Другое» напишите причину словами',6000);return}
+  if(!mddMarksOk(marks)){
+    const invalid=marks.find(m=>!mddMarksOk([m]));
+    fieldError('.mdd-note[data-item="'+invalid.item+'"]','Для «Другое» напишите причину.');
+    return;
+  }
   const w=marks.filter(m=>m.rest==='wait').length;
   if(!confirm('Закрыть заявку '+mdBrTitle(MD.sumBranch)+'?'+(w?' В «Ждёт доставки» уйдёт позиций: '+w+'.':'')))return;
   MDD.busy=true;paint();
@@ -139,7 +143,8 @@ async function mddWaitSave(){
   if(MDD.busy)return;
   const marks=Object.keys(MDD.wm).map(id=>{const m=MDD.wm[id];return m.drop?{id:Number(id),drop:true,reason:m.reason||null,note:m.reason==='other'?(m.note||'').trim():null}:(Number(m.d)>0?{id:Number(id),delivered:Number(m.d)}:null)}).filter(Boolean);
   if(!marks.length){toast('Нет отметок: поставьте галочку, число или «Не везём».');return}
-  if(marks.some(m=>m.drop&&(!m.reason||(m.reason==='other'&&!m.note)))){toast('Для «Другое» напишите причину словами',6000);return}
+  const invalid=marks.find(m=>m.drop&&(!m.reason||(m.reason==='other'&&!m.note)));
+  if(invalid){fieldError('.mdd-note[data-wid="'+invalid.id+'"]','Для «Другое» напишите причину.');return}
   MDD.busy=true;paint();
   let r=null;try{r=await rpc('ev_med_wait_mark',{p_token:S.token,p_marks:marks},12000)}catch(e){r=e.net?{error:'net'}:null}
   MDD.busy=false;

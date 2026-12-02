@@ -106,7 +106,7 @@ function ccValEditor(){
 async function doCCVal(cancel){
   if(S.salBusy||!S.ccValRange)return;
   const rg=S.ccValRange,raw=(($('#ccval')||{}).value||''),v=cancel?null:num(raw);
-  if(!cancel&&(v==null||isNaN(v)||v<0)){toast('Введите вал за весь период');return}
+  if(!cancel&&(v==null||isNaN(v)||v<0)){fieldError('#ccval','Введите вал за весь период.');return}
   if(S.ccVal&&S.ccVal.closed){toast('Период закрыт, изменить вал нельзя',6000);return}
   S.salBusy=true;S.ccValUid=S.ccValUid||uid();
   try{
@@ -325,6 +325,11 @@ function workHtml(){
   if(S.wkErr)return h+'<div class="card"><p>'+esc(S.wkErr)+'</p><button class="btn sec small" data-act="wkper" data-from="'+f+'" data-to="'+t+'">Повторить</button></div>';
   if(!r)return h+'<div class="card"><p class="hint">Загружаю…</p></div>';
   const sm=r.summary||{},own=r.own||{},ps2=r.periods||[];
+  const decisions=Array.isArray(r.leave_decisions)?r.leave_decisions:[];
+  if(decisions.length)h+='<div class="card"><h3>Решения по сменам</h3>'+decisions.map(x=>
+    '<div class="srow"><span>'+ruDate(x.date)+' · '+esc(brTitle(x.branch))+
+    (x.left_time?' · уход '+esc(x.left_time.slice(0,5)):'')+'</span><b>'+
+    (x.decision==='confirmed'?'Подтверждено':'Отклонено')+'</b></div>').join('')+'</div>';
   const docShow=!!(r.doctor&&(Number(r.val_total)||ps2.some(x=>x.source==='vetmanager')));
   const present=WK_PARTS.filter(p=>Number(sm[p[0]])||(p[0]==='percent'&&docShow)||(p[0]==='adj'&&(r.adj||[]).length));
   let tab=S.wkTab||'all';if(tab!=='all'&&!present.some(p=>p[0]===tab))tab='all';
@@ -462,7 +467,8 @@ function safeBody(){
 async function doSafeAdd(){
   if(S.safeBusy)return;
   const v=num(($('#soa')||{}).value),dt=($('#sod')||{}).value,p=(($('#sop')||{}).value||'other'),n=(($('#son')||{}).value||'').trim();
-  if(v==null||isNaN(v)||v<=0){toast('Введите сумму больше нуля');return}if(!dt){toast('Укажите дату');return}
+  if(!(v>0)){fieldError('#soa','Введите сумму больше нуля.');return}
+  if(!dt){fieldError('#sod','Укажите дату.');return}
   S.safeBusy=true;
   try{
     const r=await rpc('ev_safe_out_add_v2',{p_token:S.token,p_amount:v,p_date:dt,p_purpose:p,p_note:n||null,p_uid:S.safeUid||uid()},10000);
@@ -894,7 +900,7 @@ function payCloseForm(ids){
   S.payUid=uid();
   const rows=ids.map(i=>{const x=payRow(i),def=Math.max(0,Math.round(Number(x.to_pay)));
     return '<div class="person" data-pid="'+x.id+'"><div class="srow"><span><b>'+esc(x.name)+'</b><br><small style="color:var(--mute)">начислено '+money(Number(x.accrued))+', выплачено '+money(Number(x.paid))+'</small></span><b>'+money(Number(x.to_pay))+'</b></div>'
-      +'<label class="f"><span>Выплачиваю сейчас, ₽</span><input class="pcash" data-pid="'+x.id+'" data-to="'+Number(x.to_pay)+'" data-paid="'+Number(x.paid)+'" data-acc="'+Number(x.accrued)+'" inputmode="decimal" value="'+def+'"></label>'
+      +'<label class="f"><span>Выплачиваю сейчас, ₽</span><input class="pcash" data-pid="'+x.id+'" data-to="'+Number(x.to_pay)+'" data-paid="'+Number(x.paid)+'" data-acc="'+Number(x.accrued)+'" inputmode="decimal" value="'+fmtNum(def)+'"></label>'
       +'<div class="srow sub"><span>разница по периоду</span><b class="pdiff">'+sgn(Math.round((Number(x.paid)+def-Number(x.accrued))*100)/100)+'</b></div></div>'}).join('');
   overlay('<h2>Рассчитан за период</h2><p class="hint">'+ruDate(S.payFrom)+' — '+ruDate(S.payTo)+'. Укажите сумму текущей выплаты (0, если уже всё выплачено). Разница с начисленным запишется автоматически; сотрудник её не видит.</p>'+rows
     +'<section id="pay-money-rules" class="card" style="overflow-wrap:anywhere"></section>'
@@ -905,8 +911,9 @@ function payCloseForm(ids){
 async function doPayClose(){
   if(S.payBusy)return;
   const items=[];let bad=false;
-  document.querySelectorAll('.pcash').forEach(el=>{const v=el.value.trim()===''?0:num(el.value);if(v==null||isNaN(v)||v<0){bad=true;return}items.push({person_id:Number(el.dataset.pid),cash:v})});
-  if(bad||!items.length){toast('Проверьте суммы');return}
+  document.querySelectorAll('.pcash').forEach(el=>{const v=el.value.trim()===''?0:num(el.value);if(v==null||isNaN(v)||v<0){fieldError(el,'Введите сумму не меньше нуля.',!bad);bad=true;return}items.push({person_id:Number(el.dataset.pid),cash:v})});
+  if(bad)return;
+  if(!items.length){toast('Выберите сотрудников.');return}
   S.payBusy=true;
   try{
     const r=await rpc('ev_payroll_close',{p_token:S.token,p_from:S.payFrom,p_to:S.payTo,p_items:items,p_uid:S.payUid},20000);
@@ -936,7 +943,7 @@ function payAddForm(id){
   const x=payRow(id)||{name:''},td=omskToday(),dt=td<S.payFrom?S.payFrom:td;S.payUid=uid();
   overlay('<h2>Внести выплату</h2><p class="hint">'+esc(x.name)+', период '+ruDate(S.payFrom)+' — '+ruDate(S.payTo)+'. Выплаты из реестра банка загружаются отдельно. Здесь — прочие выплаты.</p>'
     +'<div class="f"><span>Вид записи</span><div class="chips"><button type="button" class="chip on" data-act="paymeth" data-k="cash">Обычная выплата</button><button type="button" class="chip" data-act="paymeth" data-k="other">Другая выплата</button></div><input type="hidden" id="pam" value="cash"></div>'
-    +'<label class="f"><span>Сумма, ₽</span><input id="paa" inputmode="decimal" value="'+Math.max(0,Math.round(Number(x.to_pay||0)))+'"></label>'
+    +'<label class="f"><span>Сумма, ₽</span><input id="paa" inputmode="decimal" value="'+fmtNum(Math.max(0,Math.round(Number(x.to_pay||0))))+'"></label>'
     +'<label class="f"><span>Дата выдачи</span><input id="pad" type="date" value="'+esc(dt)+'"></label>'
     +'<label class="f"><span>Комментарий</span><input id="pan" maxlength="300"></label>'
     +'<button class="btn" data-act="payaddgo" data-id="'+id+'" style="margin-top:8px">Внести</button><button class="btn sec" style="margin-top:8px" data-act="paycard" data-id="'+id+'">Назад</button>');
@@ -944,7 +951,8 @@ function payAddForm(id){
 async function doPayAdd(id){
   if(S.payBusy)return;
   const v=num(($('#paa')||{}).value),dt=($('#pad')||{}).value,m=($('#pam')||{}).value||'cash',n=(($('#pan')||{}).value||'').trim();
-  if(v==null||isNaN(v)||v<=0){toast('Введите сумму больше нуля');return}if(!dt){toast('Укажите дату');return}
+  if(!(v>0)){fieldError('#paa','Введите сумму больше нуля.');return}
+  if(!dt){fieldError('#pad','Укажите дату.');return}
   S.payBusy=true;
   try{
     const r=await rpc('ev_payroll_pay_add',{p_token:S.token,p_person:Number(id),p_from:S.payFrom,p_to:S.payTo,p_amount:v,p_method:m,p_date:dt,p_note:n||null,p_uid:S.payUid},10000);
@@ -965,7 +973,9 @@ function advForm(id){
 async function doAdvAdd(id){
   if(S.payBusy)return;
   const v=num(($('#ava')||{}).value),dr=(($('#avd')||{}).value||'').trim(),dd=dr===''?v:num(dr),dt=($('#avt')||{}).value,c=(($('#avc')||{}).value||'').trim();
-  if(v==null||isNaN(v)||v<1){toast('Введите сумму');return}if(dd==null||isNaN(dd)||dd<0||dd>v){toast('Удержание от 0 до суммы аванса');return}if(!dt){toast('Укажите дату');return}
+  if(!(v>=1)||v==null){fieldError('#ava','Введите сумму от 1 ₽.');return}
+  if(dd==null||isNaN(dd)||dd<0||dd>v){fieldError('#avd','Укажите удержание от нуля до суммы аванса.');return}
+  if(!dt){fieldError('#avt','Укажите дату.');return}
   S.payBusy=true;
   try{
     const r=await rpc('ev_payroll_advance_add',{p_token:S.token,p_person:Number(id),p_given:dt,p_amount:v,p_comment:c||null,p_from:S.payFrom,p_to:S.payTo,p_deduct:dd,p_uid:S.payUid},10000);
@@ -976,8 +986,10 @@ async function doAdvAdd(id){
 }
 async function doAdvSettle(adv,debt,pid){
   if(S.payBusy)return;
-  const raw=prompt('Сколько удержать в периоде '+ruDate(S.payFrom)+' — '+ruDate(S.payTo)+'? Долг: '+Number(debt),String(Number(debt)));if(raw==null)return;
-  const v=num(raw);if(v==null||isNaN(v)||v<=0){toast('Введите сумму');return}
+  const raw=await askField('Удержать аванс','Долг '+money(Number(debt))+'. Сумма удержания, ₽',{
+    value:fmtNum(debt),decimal:true,error:val=>num(val)>0?'':'Введите сумму больше нуля.'
+  });if(raw==null)return;
+  const v=num(raw);
   S.payBusy=true;
   try{
     const r=await rpc('ev_payroll_advance_settle',{p_token:S.token,p_adv:Number(adv),p_from:S.payFrom,p_to:S.payTo,p_amount:v,p_uid:uid()},10000);
@@ -1313,7 +1325,7 @@ function ccMarkAsk(dt,on){
 async function doCCMark(){
   const m=S.ccMark;if(!m||S.ccBusy)return;
   const cm=m.on?null:((($('#ccr')||{}).value||'').trim());
-  if(!m.on&&cm.length<3){toast('Напишите причину');return}
+  if(!m.on&&cm.length<3){fieldError('#ccr','Напишите причину, минимум 3 символа.');return}
   S.ccBusy=true;
   try{
     const r=await rpc('ev_cc_mark',{p_token:S.token,p_date:m.dt,p_on:m.on,p_uid:m.uid,p_person:null,p_comment:cm},10000);
@@ -1357,9 +1369,9 @@ function ccForForm(){
 async function doCCFor(){
   if(S.ccBusy)return;
   const pid=Number(($('#cfw')||{}).value),on=($('#cfo')||{}).value==='1',dt=($('#cfd')||{}).value,cm=(($('#cfc')||{}).value||'').trim();
-  if(!pid){toast('Выберите оператора');return}
-  if(!dt){toast('Укажите дату');return}
-  if(cm.length<3){toast('Напишите комментарий');return}
+  if(!pid){fieldError('#cfw','Выберите оператора.');return}
+  if(!dt){fieldError('#cfd','Укажите дату.');return}
+  if(cm.length<3){fieldError('#cfc','Напишите комментарий, минимум 3 символа.');return}
   S.ccBusy=true;
   try{
     const r=await rpc('ev_cc_mark',{p_token:S.token,p_date:dt,p_on:on,p_uid:S.ccForUid,p_person:pid,p_comment:cm},10000);
@@ -1388,10 +1400,10 @@ async function doSalAdd(){
   if(S.salBusy)return;
   const pid=Number(($('#saw')||{}).value),kind=($('#sak')||{}).value,raw=($('#saa')||{}).value,dt=($('#sad')||{}).value,cm=(($('#sac')||{}).value||'').trim();
   const v=num(raw);
-  if(!pid){toast('Выберите сотрудника');return}
-  if(v==null||isNaN(v)||v<=0){toast('Введите сумму больше нуля');return}
-  if(kind!=='taxi'&&cm.length<3){toast('Напишите комментарий');return}
-  if(!dt){toast('Укажите дату');return}
+  if(!pid){fieldError('#saw','Выберите сотрудника.');return}
+  if(!(v>0)){fieldError('#saa','Введите сумму больше нуля.');return}
+  if(kind!=='taxi'&&cm.length<3){fieldError('#sac','Напишите комментарий, минимум 3 символа.');return}
+  if(!dt){fieldError('#sad','Укажите дату.');return}
   S.salBusy=true;
   try{
     const r=await rpc('ev_salary_add',{p_token:S.token,p_person:pid,p_date:dt,p_kind:kind,p_amount:kind==='other'?-v:v,p_comment:cm||null,p_uid:S.salUid},10000);
@@ -1746,7 +1758,8 @@ async function schPickFile(inp){
 }
 async function schImport(){
   const m=S.mu,sc=m&&m.sch;if(!sc||m.busy)return;
-  if(sc.unknown.some(n=>!sc.map[n])){toast('Выберите сотрудника для каждого незнакомого имени');return}
+  const missing=sc.unknown.find(n=>!sc.map[n]);
+  if(missing){fieldError('.schmap[data-n="'+CSS.escape(missing)+'"]','Выберите сотрудника.');return}
   m.busy=true;m.err=null;m.msg=null;paint();sc.res=[];
   try{
     /* 1) сопоставление имён (запоминается на сервере: следующий месяц сопоставится само) — по видам графика, где имя встречается */

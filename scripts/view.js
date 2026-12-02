@@ -171,7 +171,7 @@ function transitFixForm(){
   const cur=activeAdminTransit();
   if(!cur){closeOv();toast('Активная инкассация не найдена',5000);return}
   S.transitUid=uid();
-  overlay('<h2>Исправить инкассацию</h2><p class="hint">Старая запись '+money(Number(cur.amount))+' останется в истории как отменённая. Будет создана новая запись.</p><label class="f"><span>Правильная сумма, ₽</span><input id="tra" inputmode="decimal" value="'+esc(cur.amount)+'"></label><label class="f"><span>Кому</span><input id="trr" maxlength="80" value="'+esc(cur.recipient||'Михаил')+'"></label><label class="f"><span>Причина исправления</span><input id="trwhy" maxlength="300" placeholder="что было указано неверно"></label><button class="btn" data-act="transitfixgo">Сохранить исправление</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Отмена</button>');
+  overlay('<h2>Исправить инкассацию</h2><p class="hint">Старая запись '+money(Number(cur.amount))+' останется в истории как отменённая. Будет создана новая запись.</p><label class="f"><span>Правильная сумма, ₽</span><input id="tra" inputmode="decimal" value="'+esc(fmtNum(cur.amount))+'"></label><label class="f"><span>Кому</span><input id="trr" maxlength="80" value="'+esc(cur.recipient||'Михаил')+'"></label><label class="f"><span>Причина исправления</span><input id="trwhy" maxlength="300" placeholder="что было указано неверно"></label><button class="btn" data-act="transitfixgo">Сохранить исправление</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Отмена</button>');
 }
 function headPickupControls(){
   const rows=S.cash?.open_pickups||[];
@@ -188,7 +188,7 @@ function headPickupChangeForm(id,edit){
   const r=(S.cash?.open_pickups||[]).find(x=>String(x.id)===id);if(!isHead()||!r)return;
   S.transitChangeUid=uid();
   overlay('<h2>'+(edit?'Исправить инкассацию':'Отменить инкассацию')+'</h2><p>'+esc(brTitle(r.branch))+' · '+ruDate(r.date)+' · '+money(N(r.amount))+'</p>'+
-    (edit?'<label class="f"><span>Правильная сумма, ₽</span><input id="tra" inputmode="decimal" value="'+esc(r.amount)+'"></label>':'')+
+    (edit?'<label class="f"><span>Правильная сумма, ₽</span><input id="tra" inputmode="decimal" value="'+esc(fmtNum(r.amount))+'"></label>':'')+
     '<label class="f"><span>Причина</span><textarea id="trwhy" maxlength="300"></textarea></label>'+
     '<button type="button" class="btn" data-act="headpickchange" data-id="'+esc(r.id)+'" data-edit="'+(edit?'1':'0')+'">'+(edit?'Сохранить исправление':'Отменить запись')+'</button>'+
     '<button type="button" class="btn sec" style="margin-top:8px" data-act="ovclose">Закрыть</button>');
@@ -197,8 +197,8 @@ const reloadPickupSafe=()=>S.view==='pay'&&S.paySafe?loadSafe():loadMr();
 async function changeHeadPickup(id,edit,button){
   if(transitBusy||!isHead())return;
   const reason=($('#trwhy')?.value||'').trim(),amount=edit?num($('#tra')?.value):null;
-  if(reason.length<5){toast('Укажите причину');return}
-  if(edit&&!(amount>0)){toast('Введите сумму');return}
+  if(edit&&!(amount>0)){fieldError('#tra','Введите сумму больше нуля.');return}
+  if(reason.length<5){fieldError('#trwhy','Укажите причину, минимум 5 символов.');return}
   transitBusy=true;button.disabled=true;
   try{
     const r=await rpc('ev_collection_pickup_change',{p_token:S.token,p_id:Number(id),p_reason:reason,p_amount:amount,p_uid:edit?S.transitChangeUid:null},10000);
@@ -210,9 +210,9 @@ let transitBusy=false;
 async function doTransit(source,correct){
   if(transitBusy)return;
   const amount=num((($('#tra')||{}).value)),branch=source==='admin'?S.branch:(($('#trb')||{}).value),recipient=(($('#trr')||{}).value||'').trim();
-  if(amount==null||amount<=0){toast('Введите сумму');return}
+  if(!(amount>0)){fieldError('#tra','Введите сумму больше нуля.');return}
   const reason=correct?((($('#trwhy')||{}).value||'').trim()):'';
-  if(correct&&reason.length<5){toast('Напишите причину исправления',5000);return}
+  if(correct&&reason.length<5){fieldError('#trwhy','Напишите причину исправления, минимум 5 символов.');return}
   transitBusy=true;
   const btn=document.querySelector('[data-act="'+(correct?'transitfixgo':'transitgo')+'"]');if(btn)btn.disabled=true;
   try{
@@ -493,7 +493,7 @@ function acceptForm(ds){
 }
 async function doAccept(ds,note){
   const ver=Number(ds.ver)||0;
-  if(note!==undefined&&note.trim().length<15){toast('Причина слишком короткая: нужно минимум 15 символов',4000);return}
+  if(note!==undefined&&note.trim().length<15){fieldError('#accnote','Напишите причину, минимум 15 символов.');return}
   try{
     const r=await rpc('ev_accept',{p_token:S.token,p_branch:ds.bid,p_date:ds.dt,p_code:ds.code,p_version:ver,p_note:note===undefined?null:note.trim()},8000);
     if(!r||!r.ok){toast(r&&r.error==='session'?'Сессия закончилась, войдите заново':'Не удалось принять: '+(r&&r.error),5000);return}
@@ -507,8 +507,22 @@ async function doAccept(ds,note){
 }
 
 
-function overlay(html){S.ctlOpen=false;$('#ovwrap').innerHTML='<div class="ov" data-act="ovclose"><div class="card" data-stop="1">'+html+'</div></div>'}
-function closeOv(){S.ctlOpen=false;$('#ovwrap').innerHTML=''}
+let fieldPrompt=null;
+function overlay(html){closeOv();$('#ovwrap').innerHTML='<div class="ov" data-act="ovclose"><div class="card" data-stop="1">'+html+'</div></div>'}
+function closeOv(){S.ctlOpen=false;$('#ovwrap').innerHTML='';if(fieldPrompt){const p=fieldPrompt;fieldPrompt=null;p.resolve(null)}}
+function askField(title,label,{value='',decimal=false,error}){
+  return new Promise(resolve=>{
+    overlay('<h2>'+esc(title)+'</h2><label class="f"><span>'+esc(label)+'</span><input id="field-prompt" value="'+esc(value)+'" maxlength="300"'+(decimal?' inputmode="decimal"':'')+'></label><button class="btn" data-act="fieldpromptgo">Подтвердить</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Отмена</button>');
+    fieldPrompt={resolve,error};
+    $('#field-prompt').focus();
+  });
+}
+function acceptFieldPrompt(){
+  const p=fieldPrompt,el=$('#field-prompt');if(!p||!el)return;
+  const value=el.value.trim(),message=p.error(value);
+  if(message){fieldError(el,message);return;}
+  fieldPrompt=null;closeOv();p.resolve(value);
+}
 function showMenu(){
   if(isHead()){
     /* 2.0, решение Михаила 17.11: меню руководителя — только редкое */
@@ -563,16 +577,6 @@ function getPath(o,p){return p.split('.').reduce((t,k)=>t==null?t:t[k],o)}
 
 document.addEventListener('input',e=>{
   const t=e.target;if(!t.dataset||!t.dataset.p||!S.form)return;
-  if(t.inputMode==='decimal'){
-    const pos=t.selectionStart==null?t.value.length:t.selectionStart;
-    const keep=t.value.slice(0,pos).replace(/[^\d.,]/g,'').length;
-    const nv=fmtNum(t.value);
-    if(nv!==t.value){
-      t.value=nv;
-      let c=0,np=0;while(np<nv.length&&c<keep){if(/[\d.,]/.test(nv.charAt(np)))c++;np++}
-      try{t.setSelectionRange(np,np)}catch(e){}
-    }
-  }
   setPath(S.form,t.dataset.p,t.value);
   if(t.inputMode==='decimal'){const v=num(t.value);t.classList.toggle('bad',isNaN(v))}
   saveDraft();updateChecks();
@@ -722,7 +726,7 @@ document.addEventListener('click',async e=>{
     case'hocorrectgo':handoverCorrectGo(d.id);break;
     case'lvok':lvDecide(Number(d.i),'confirmed');break;
     case'lvno':lvDecide(Number(d.i),'rejected');break;
-    case'mrno':{const inp=document.getElementById('mra-'+d.id),v=inp?Number(String(inp.value).replace(/\s/g,'').replace(',','.')):NaN;if(!inp||inp.value.trim()===''||!isFinite(v)||v<0){toast('Впишите, сколько на самом деле забрали (0 тоже можно)',5000);break}mrDecide(d.id,'dispute',v);break}
+    case'mrno':{const inp=document.getElementById('mra-'+d.id),v=num(inp?.value);if(v==null||!isFinite(v)||v<0){fieldError(inp,'Введите фактическую сумму, можно 0.');break}mrDecide(d.id,'dispute',v);break}
     case'testbr':if(isHead()){closeOv();S.dateManual=S.date!==omskToday();openBranch('test')}break;
     case'homebranches':showHomeBranches();break;
     case'prepare':S.prepareKey=d.k;S.view='prepare';render();window.scrollTo(0,0);break;
@@ -797,12 +801,13 @@ document.addEventListener('click',async e=>{
     case'queue':showQueue();break;
     case'toastclose':clearTimeout(toast.t);$('#toastwrap').innerHTML='';break;
     case'ovclose':closeOv();break;
+    case'fieldpromptgo':acceptFieldPrompt();break;
     case'tochecks':{const e=$('#chkcard');if(e)e.scrollIntoView({behavior:'smooth',block:'start'});break}
     case'hint':{const h=HINTS[d.h];if(!h)break;if(isField(document.activeElement))document.activeElement.blur();
       overlay('<h2>'+esc(h[0])+'</h2><p style="margin:0 0 14px">'+esc(h[1])+'</p><button class="btn" data-act="ovclose">Понятно</button>');break}
     case'logout':closeOv();if((S.queue.length||S.handoverQueue.length)&&!confirm('Есть неотправленные данные. Они останутся на устройстве и уйдут после следующего входа. Выйти?'))break;logout();break;
     case'flush':if(S.queue.length&&S.queue.every(x=>x.status==='needs_reason'||x.status==='error')&&!S.handoverQueue.length){toast('Выберите действие у конкретной записи: причину, однократный повтор или удаление',5000);break}S.queue.forEach(x=>{if(x.status==='offline')x.status='new'});S.handoverQueue.forEach(x=>{if(x.status==='offline')x.status='new'});closeOv();kick(false);break;
-    case'setReason':{const v=(($('#rs-'+d.id)||{}).value||'').trim(),it=S.queue.find(x=>x.uid===d.id),mn=(it&&it.minLen)||3;if(v.length<mn){toast(mn>3?'Причина — не короче '+mn+' знаков':'Напишите причину');break}if(it){it.reason=v;it.status='new'}saveQueue();closeOv();await flush();break}
+    case'setReason':{const el=document.getElementById('rs-'+d.id),v=(el?.value||'').trim(),it=S.queue.find(x=>x.uid===d.id),mn=(it&&it.minLen)||3;if(v.length<mn){fieldError(el,mn>3?'Причина — не короче '+mn+' знаков':'Напишите причину');break}if(it){it.reason=v;it.status='new'}saveQueue();closeOv();await flush();break}
     case'doUpdate':reloadNew();break;
     case'go':{closeOv();const v=d.v;if(v==='work')showWork(S.wkFrom,S.wkTo);else if(v==='cc')showCC();else if(v==='sched')showSched();else if(v==='branch'){S.view='branch';render();window.scrollTo(0,0)}else if(v==='ctl')showControl();else if(v==='vac')showVac();else if(v==='dose')doseOpen();else if(v==='med')showMed();else if(v==='an')showAnalytics();else if(v==='rev')showRevenue();else if(v==='pay'){S.pplMode=false;S.paySafe=false;showPay()}else if(v==='safe'){S.pplMode=false;S.paySafe=true;showPay(S.payFrom,S.payTo);loadSafe()}else if(v==='ppl'){S.pplMode=true;S.paySafe=false;S.pplId=null;showPay()}else if(v==='sal')showSalary(S.salFrom,S.salTo);break}
     case'salcopy':copyPay();break;
@@ -812,7 +817,7 @@ document.addEventListener('click',async e=>{
     case'cchead':closeOv();S.salTab='cc';showSalary(S.salFrom,S.salTo);break;
     case'ccvalsave':doCCVal(false);break;
     case'ccvalcancel':if(confirm('Вернуть расчёт вала колл-центра по отчётам? Старые записи сохранятся.'))doCCVal(true);break;
-    case'salgo':{const f=($('#salf')||{}).value,t=($('#salt')||{}).value;if(!f||!t||t<f){toast('Проверьте даты периода');break}showSalary(f,t);break}
+    case'salgo':{const f=($('#salf')||{}).value,t=($('#salt')||{}).value;if(!f||!t||t<f){fieldError(f?'#salt':'#salf','Проверьте даты периода.');break}showSalary(f,t);break}
     case'saladd':salAddForm();break;
     case'saladdgo':doSalAdd();break;
     case'salback':closeOv();break;
@@ -820,7 +825,7 @@ document.addEventListener('click',async e=>{
     case'revper':showRevenue(d.from,d.to);break;
     case'revdates':S.revDates=!S.revDates;paint();break;
     case'revbr':S.revBranch=d.b;paint();window.scrollTo(0,0);break;
-    case'revgo':{const f=($('#revf')||{}).value,t=($('#revt')||{}).value;if(!f||!t||t<f){toast('Проверьте даты периода');break}showRevenue(f,t);break}
+    case'revgo':{const f=($('#revf')||{}).value,t=($('#revt')||{}).value;if(!f||!t||t<f){fieldError(f?'#revt':'#revf','Проверьте даты периода.');break}showRevenue(f,t);break}
     case'accept':acceptForm(d);break;
     case'ctlquick':ctlAccept([{branch:d.bid,date:d.dt,code:d.code,version:Number(d.ver)||0,confirm_money:true}]);break;
     case'ctlall':ctlAccept(ctlReady(S.ctl).map(ctlPayload));break;
@@ -829,11 +834,14 @@ document.addEventListener('click',async e=>{
     case'chpin':showPin();break;
     case'dopin':{
       const p0=$('#p0').value,p1=$('#p1').value,p2=$('#p2').value;
-      if(!/^\d{6}$/.test(p1)){toast('Новый PIN — ровно 6 цифр');break}
-      if(p1!==p2){toast('Новые PIN не совпадают');break}
-      if(/^(\d)\1{5}$/.test(p1)||p1==='123456'||p1==='654321'){toast('Слишком простой PIN');break}
+      if(!/^\d{6}$/.test(p0)){fieldError('#p0','Введите текущий PIN из 6 цифр.');break}
+      if(!/^\d{6}$/.test(p1)){fieldError('#p1','Новый PIN — ровно 6 цифр.');break}
+      if(p1!==p2){fieldError('#p2','Новые PIN не совпадают.');break}
+      if(/^(\d)\1{5}$/.test(p1)||p1==='123456'||p1==='654321'){fieldError('#p1','Слишком простой PIN.');break}
       try{const r=await rpc('ev_change_pin',{p_token:S.token,p_old:p0,p_new:p1});
-        if(r.ok){closeOv();toast('PIN изменён')}else toast(r.error==='bad_pin'?'Текущий PIN неверный. Осталось попыток: '+(r.attempts_left==null?'?':r.attempts_left):r.error==='locked'?'Слишком много ошибок. Подождите 15 минут':r.error==='session'?'Сессия закончилась, войдите заново':'Не удалось: '+r.error)}
+        if(r.ok){closeOv();toast('PIN изменён')}
+        else if(r.error==='bad_pin')fieldError('#p0','Текущий PIN неверный. Осталось попыток: '+(r.attempts_left??'?'));
+        else toast(r.error==='locked'?'Слишком много ошибок. Подождите 15 минут':r.error==='session'?'Сессия закончилась, войдите заново':'Не удалось: '+r.error)}
       catch(er){toast(er.net?'Нет связи':'Ошибка сервера')}
       break}
   }

@@ -5,7 +5,7 @@
    Офлайн: операция кладётся в очередь localStorage ev_cardq (uid ключ идемпотентности) и уходит при связи; остаток показывается с учётом очереди. */
 const CARD={ok:undefined,role:null,st:null,err:null,busy:false,q:null,probing:false};
 const CARD_QKEY='ev_cardq';
-const cardRub=n=>String(Math.round(Number(n||0))).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+' ₽';
+const cardRub=n=>money(Number(n||0));
 const cardRubS=n=>(Number(n)>=0?'+':'−')+cardRub(Math.abs(Number(n)));
 const cardWhen=iso=>{const d=new Date(iso);if(isNaN(d))return'';const f=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Omsk',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(d).reduce((o,x)=>(o[x.type]=x.value,o),{});return f.day+'.'+f.month+' '+f.hour+':'+f.minute};
 const cardUid=()=>'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -87,7 +87,7 @@ function cardHtml(){
   return h;
 }
 function cardFormOverlay(kind){
-  overlay('<h2>'+(kind==='spend'?'Потратил':'Положил')+'</h2><label class="f"><span>Сумма, ₽</span><input id="card-amt" type="text" inputmode="numeric" pattern="[0-9 ]*" autocomplete="off" enterkeyhint="done"></label><p class="hint">Дата и время запишутся сами.</p><button class="btn" data-cardact="send" data-kind="'+kind+'">Сохранить</button><button class="btn sec small" data-act="ovclose">Отмена</button>');
+  overlay('<h2>'+(kind==='spend'?'Потратил':'Положил')+'</h2><label class="f"><span>Сумма, ₽</span><input id="card-amt" inputmode="decimal" autocomplete="off" enterkeyhint="done"></label><p class="hint">Дата и время запишутся сами.</p><button class="btn" data-cardact="send" data-kind="'+kind+'">Сохранить</button><button class="btn sec small" data-act="ovclose">Отмена</button>');
 }
 document.addEventListener('click',async ev=>{
   const el=ev.target.closest&&ev.target.closest('[data-cardact]');if(!el)return;
@@ -96,15 +96,19 @@ document.addEventListener('click',async ev=>{
   if(a==='reload'){await cardLoad();paint();return}
   if(a==='deposit'||a==='spend'){cardFormOverlay(a);return}
   if(a==='send'){
-    const amt=Number(String(document.getElementById('card-amt').value).replace(/\s/g,'').replace(',','.')),kind=el.dataset.kind;
-    if(!(amt>0)){toast('Введите сумму');return}
+    const amt=num($('#card-amt').value),kind=el.dataset.kind;
+    if(!(amt>0)){fieldError('#card-amt','Введите сумму больше нуля.');return}
     closeOv();await cardSubmit('add',{kind,amount:amt,at:new Date().toISOString()});return
   }
   if(a==='fix'){if(confirm('Исправить запись? Будет добавлена обратная запись, сама запись останется в истории.')){await cardSubmit('fix',{op:Number(el.dataset.id)})}return}
   if(a==='check'){
     overlay('<h2>Сверка с банком</h2><p class="hint">Введите остаток, который сейчас показывает банк. Разница запишется отдельной строкой.</p><label class="f"><span>Остаток в банке, ₽</span><input id="card-act" inputmode="decimal" autocomplete="off"></label><button class="btn" data-cardact="checksend">Записать</button><button class="btn sec small" data-act="ovclose">Отмена</button>');return}
-  if(a==='checksend'){const v=Number(String(document.getElementById('card-act').value).replace(/\s/g,'').replace(',','.'));if(!(v>=0)||document.getElementById('card-act').value===''){toast('Введите остаток');return}closeOv();await cardSubmit('check',{actual:v});return}
-  if(a==='thr'){overlay('<h2>Порог «мало денег»</h2><label class="f"><span>Сумма, ₽</span><input id="card-thr" inputmode="decimal" value="'+Math.round(Number(CARD.st.threshold||5000))+'"></label><button class="btn" data-cardact="thrsend">Сохранить</button><button class="btn sec small" data-act="ovclose">Отмена</button>');return}
-  if(a==='thrsend'){const v=Number(String(document.getElementById('card-thr').value).replace(/\s/g,'').replace(',','.'));if(!(v>=0)){toast('Введите сумму');return}closeOv();try{const r=await cardCall('thr',{value:v});if(r&&r.ok)CARD.st=r}catch(e){toast('Нет связи')}paint();return}
+  if(a==='checksend'){const v=num($('#card-act').value);if(v==null||!(v>=0)){fieldError('#card-act','Введите остаток в банке.');return}closeOv();await cardSubmit('check',{actual:v});return}
+  if(a==='thr'){overlay('<h2>Порог «мало денег»</h2><label class="f"><span>Сумма, ₽</span><input id="card-thr" inputmode="decimal" value="'+esc(fmtNum(CARD.st.threshold??5000))+'"></label><button class="btn" data-cardact="thrsend">Сохранить</button><button class="btn sec small" data-act="ovclose">Отмена</button>');return}
+  if(a==='thrsend'){
+    const v=num($('#card-thr').value);if(v==null||!(v>=0)){fieldError('#card-thr','Введите порог не меньше нуля.');return}
+    try{const r=await cardCall('thr',{value:v});if(!r?.ok){if(r?.error==='amount')fieldError('#card-thr','Проверьте сумму порога.');else toast('Не удалось сохранить порог.');return}CARD.st=r;closeOv();paint()}catch(e){toast('Нет связи')}
+    return;
+  }
 });
 window.addEventListener('online',()=>{cardFlush()});

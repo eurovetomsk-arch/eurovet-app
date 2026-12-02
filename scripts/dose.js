@@ -194,7 +194,7 @@ function doseFeedbackForm(verdict){
 }
 function doseSaveFeedback(verdict){
   const note=String((document.getElementById('dose-fb-note')||{}).value||'').trim();
-  if(verdict!=='correct'&&note.length<3){toast('Напишите коротко, что нужно проверить');return}
+  if(verdict!=='correct'&&note.length<3){fieldError('#dose-fb-note','Напишите коротко, что нужно проверить.');return}
   DOSE.feedback[DOSE.selected]={verdict,note,at:new Date().toISOString()};LS.set('ev_dose_feedback_v1',DOSE.feedback);closeOv();render();toast('Отзыв сохранён на этом устройстве');
 }
 function doseInputValue(el){

@@ -236,8 +236,13 @@ document.addEventListener('click',async ev=>{
     const r=await rpc('ev_med_close',{p_token:S.token,p_branch:MD.sumBranch},8000).catch(e=>null);toast(r&&r.ok?'Закрыто заявок: '+r.closed:'Не удалось закрыть');await mdSumLoad()}
   else if(a==='etab'){MD.etab=id;MD.eq='';paint()}
   else if(a==='edit'){MD.step='edit';MD.etab=MD.tab||'med';MD.eq='';paint();await mdLoadCat(true);paint()}
-  else if(a==='add'){const n=document.getElementById('mdnname').value.trim();if(n)await mdUpsert(null,document.querySelector('.md-ns').value,n,true,document.getElementById('mdnunit').value.trim(),document.getElementById('mdngrp').value.trim())}
+  else if(a==='add'){
+    const name=document.getElementById('mdnname');
+    if(!name.value.trim()){fieldError(name,'Введите название позиции.');return}
+    await mdUpsert(null,document.querySelector('.md-ns').value,name.value.trim(),true,document.getElementById('mdnunit').value.trim(),document.getElementById('mdngrp').value.trim())
+  }
   else if(a==='save'||a==='vis'){const it=mdItems().find(x=>String(x.id)===id);if(!it)return;const q=c=>document.querySelector(c+'[data-id="'+id+'"]');
+    if(a==='save'&&!q('.md-en').value.trim()){fieldError(q('.md-en'),'Введите название позиции.');return}
     await mdUpsert(it.id,a==='save'?q('.md-es').value:it.section,a==='save'?q('.md-en').value.trim():it.name,a==='vis'?it.active===false:it.active!==false,a==='save'?q('.md-eu').value.trim():it.unit,a==='save'?q('.md-eg').value.trim():it.grp)}
 });
 function goHome(){S.view='branch';render();window.scrollTo(0,0)}
