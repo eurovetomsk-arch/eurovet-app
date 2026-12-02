@@ -466,18 +466,25 @@ function safeBody(){
     +'<div class="srow"><span>Выплачено</span><b>'+money(N(tot.paid))+'</b></div>'
     +'<div class="srow big"><span>Остаток к выплате</span><b>'+(exclWait?'…':exclFail?'—':money(need))+'</b></div>'+(exclFail?'<p class="hint" data-safe-excl-fail>'+(exclFail==='empty'?'Список исключений пуст — остаток не показан':'Список исключений не загрузился — остаток не показан')+'</p><div class="chips"><button class="btn" data-act="safeexclretry">Повторить</button></div>':'')+(skipRows.length?'<div class="srow sub"><span>не входит в общую выдачу: '+skipRows.map(x=>esc(x.name)).join(', ')+' (расчёт ведётся отдельно)</span><b>'+money(skip)+'</b></div>':'')
     +((r.warnings||[]).length?'<p class="hint" style="margin-top:8px">'+r.warnings.map(esc).join('<br>')+'</p>':'')+'</div>';
-  h+='<div class="card"><h3 style="margin-top:2px">Сейф</h3>';
+  h+='<div class="card"><h3 style="margin-top:2px">Выдача за период</h3>';
   if(!c||exclWait)h+='<p class="hint">'+esc(S.safeErr||'Загружаю…')+'</p>';
   else{
-    const lack=short>0.005;
     const pickupSafe=Array.isArray(c.open_pickups);
+    /* 2.0.35: взятое сегодня из сейфа и ещё не выданное — «на руках под выдачу», оно не считается нехваткой */
+    const mc=S.myCash,onHandPay=mc?Math.max(0,N(mc.safe_out)-N(mc.cash_payroll)):0;
+    const short2=need==null?short:Math.round((need-Math.max(0,bal)-onHandPay)*100)/100;
+    const lack=short2>0.005;
+    h+='<div class="srow"><span>Осталось выдать людям</span><b>'+(need==null?'—':money(need))+'</b></div>'
+      +(mc?'<div class="srow"><span>На руках под выдачу<br><small style="color:var(--mute)">взято из сейфа сегодня '+money(N(mc.safe_out))+', выдано сегодня наличными '+money(N(mc.cash_payroll))+'</small></span><b>'+money(onHandPay)+'</b></div>':'')
+      +'<div class="srow"><span>В сейфе</span><b>'+money(Math.max(0,bal))+'</b></div>'
+      +(exclFail?'':'<div class="srow" style="margin:10px 0 16px;padding:12px 14px;border-radius:12px;font-size:21px;font-weight:800;background:var(--'+(lack?'badbg':'okbg')+');color:var(--'+(lack?'bad':'ok')+')"><span>'+(lack?'Не хватает':'Хватает')+'</span><b>'+money(Math.abs(short2))+'</b></div>')
+      +'<h3 style="margin:6px 0 4px">Сейф</h3>';
     h+='<div class="srow"><span>'+(pickupSafe?'Поступило в сейф с ':'Подтверждённые инкассации с ')+ruDate(c.from)+'</span><b>'+money(N(c.on_hand))+'</b></div>'
       +'<div class="srow"><span>Взято из сейфа на выплаты</span><b>−'+money(N(c.taken))+'</b></div>'
       +'<div class="srow big"><span>Остаток в сейфе</span><b'+(bal<0?' style="color:var(--bad)"':'')+'>'+money(bal)+'</b></div>'
       /* 1.68: крупная цветная строка-вердикт: красная «не хватает», зелёная «хватает» */
-      +(exclFail?'<p class="hint">Хватает ли кэша — не показано: нет списка исключений.</p>':'<div class="srow" style="margin-top:10px;padding:12px 14px;border-radius:12px;font-size:21px;font-weight:800;background:var(--'+(lack?'badbg':'okbg')+');color:var(--'+(lack?'bad':'ok')+')"><span>'+(lack?'Не хватает кэша':'Кэша хватает')+'</span><b>'+money(Math.abs(short))+'</b></div>')
-      +'<p class="hint">'+(prov?'Предварительно: период не закрыт. ':'')+(bal<0?'Минус: взято больше, чем подтверждено инкассаций. ':'')+(N(c.pending)?'Не подтверждено вами: '+money(N(c.pending))+' (не входит). ':'')+'</p>';
-    if(S.myCash)h+='<div class="person"><h3>Мои наличные сегодня</h3><div class="srow"><span>'+(pickupSafe?'Забрано с филиалов вне сейфа':'Забрано с филиалов')+'</span><b>'+money(N(S.myCash.collections))+'</b></div><div class="srow"><span>Взято из сейфа</span><b>'+money(N(S.myCash.safe_out))+'</b></div><div class="srow"><span>Выдано из кассы сотрудникам</span><b>−'+money(N(S.myCash.cash_payroll))+'</b></div><div class="srow big"><span>Должно быть на руках</span><b>'+money(N(S.myCash.on_hand))+'</b></div></div>';
+      +(exclFail?'<p class="hint">Хватает ли — не показано: нет списка исключений.</p>':'')
+      +'<p class="hint">'+(prov?'Предварительно: период не закрыт. ':'')+(bal<0?'Не записано поступление в сейф на '+money(-bal)+'. ':'')+(N(c.pending)?'Не подтверждено вами: '+money(N(c.pending))+' (не входит). ':'')+'</p>';
     S.safeUid=S.safeUid||uid();
     h+='<h3>Деньги в моменте</h3><div class="chips" style="margin-bottom:8px"><button class="btn" data-act="transitpickup">Забрал с филиала</button></div><p class="hint" style="margin:0 0 10px">'+(pickupSafe?'Запись сразу увеличит остаток сейфа. После сдачи отчёта эта сумма учтётся один раз.':'Запись сверится после сдачи вечернего отчёта.')+'</p>'+headPickupControls()
     +'<h3>Взял из сейфа</h3><label class="f"><span>Сумма, ₽</span><input id="soa" inputmode="decimal"></label>'
