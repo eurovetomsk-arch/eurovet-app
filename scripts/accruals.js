@@ -326,10 +326,12 @@ function workHtml(){
   if(!r)return h+'<div class="card"><p class="hint">Загружаю…</p></div>';
   const sm=r.summary||{},own=r.own||{},ps2=r.periods||[];
   const decisions=Array.isArray(r.leave_decisions)?r.leave_decisions:[];
-  if(decisions.length)h+='<div class="card"><h3>Решения по сменам</h3>'+decisions.map(x=>
-    '<div class="srow"><span>'+ruDate(x.date)+' · '+esc(brTitle(x.branch))+
-    (x.left_time?' · уход '+esc(x.left_time.slice(0,5)):'')+'</span><b>'+
-    (x.decision==='confirmed'?'Подтверждено':'Отклонено')+'</b></div>').join('')+'</div>';
+  if(decisions.length)h+='<div class="card"><h3>Решения по сменам</h3>'+decisions.map(x=>{
+    const time=x.left_time?.startsWith('in:')?'приход '+x.left_time.slice(3,8):x.left_time?'уход '+x.left_time.slice(0,5):'';
+    const label=x.decision==='confirmed'?'Подтверждено':x.decision==='skip'?'Пропущено':'Отклонено';
+    return '<div class="srow"><span>'+ruDate(x.date)+' · '+esc(brTitle(x.branch))+
+      (time?' · '+esc(time):'')+'</span><b>'+label+'</b></div>';
+  }).join('')+'</div>';
   const docShow=!!(r.doctor&&(Number(r.val_total)||ps2.some(x=>x.source==='vetmanager')));
   const present=WK_PARTS.filter(p=>Number(sm[p[0]])||(p[0]==='percent'&&docShow)||(p[0]==='adj'&&(r.adj||[]).length));
   let tab=S.wkTab||'all';if(tab!=='all'&&!present.some(p=>p[0]===tab))tab='all';

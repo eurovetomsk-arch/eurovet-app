@@ -229,15 +229,16 @@ async function doTransit(source,correct){
     if(source==='head')await reloadPickupSafe();else await loadTransit(branch,omskToday());
   }catch(e){toast(e.net?'Нет связи':'Ошибка сервера',6000)}finally{transitBusy=false;if(btn)btn.disabled=false}
 }
-/* 1.57: «ушёл позже / пришёл раньше» ждёт подтверждения руководителя (ev_leave_pending / ev_leave_decide) */
+/* Подтверждения времени сохраняются для отчётов до перехода на L41. */
+const legacyLeaveItem=x=>typeof x?.date==='string'&&x.date<'2026-12-01';
 function lvHtml(){
-  if(!isHead()||!S.lv||!S.lv.length)return'';
-  return '<div class="card k-mr"><h2>Подтвердите время: '+S.lv.length+'</h2><p class="hint">Добавка за ранний приход или поздний уход начисляется только после вашего решения. Пока не решили, в зарплате она равна нулю. Если время вписано по ошибке, нажмите «Это ошибка».</p>'
-    +S.lv.map((x,i)=>'<div class="chk warn"><i>!</i><div><b>'+esc(brTitle(x.branch))+' · '+ruDate(x.date)+'</b><br>'+esc(x.name||'?')+': '+esc(String(x.comment||''))+'<br><span style="font-size:20px;font-weight:700">'+sgn(Number(x.amount))+'</span>'
-      +'<br><button class="btn small" style="margin:8px 6px 0 0" data-act="lvok" data-i="'+i+'">Подтверждаю</button><button class="btn sec small" style="margin-top:8px" data-act="lvno" data-i="'+i+'">Это ошибка</button></div></div>').join('')+'</div>';
+  if(!isHead()||!S.lv?.some(legacyLeaveItem))return'';
+  return '<div class="card k-mr"><h2>Подтвердите время: '+S.lv.filter(legacyLeaveItem).length+'</h2><p class="hint">Для отчётов до 1 декабря добавка за ранний приход или поздний уход зависит от вашего решения. Если время вписано по ошибке, нажмите «Это ошибка».</p>'
+    +S.lv.map((x,i)=>legacyLeaveItem(x)?'<div class="chk warn"><i>!</i><div><b>'+esc(brTitle(x.branch))+' · '+ruDate(x.date)+'</b><br>'+esc(x.name||'?')+': '+esc(String(x.comment||''))+'<br><span style="font-size:20px;font-weight:700">'+sgn(Number(x.amount))+'</span>'
+      +'<br><button class="btn small" style="margin:8px 6px 0 0" data-act="lvok" data-i="'+i+'">Подтверждаю</button><button class="btn sec small" style="margin-top:8px" data-act="lvno" data-i="'+i+'">Это ошибка</button></div></div>':'').join('')+'</div>';
 }
 async function lvDecide(i,dec){
-  const x=(S.lv||[])[i];if(!x)return;
+  const x=(S.lv||[])[i];if(!legacyLeaveItem(x))return;
   if(!confirm((dec==='confirmed'?'Подтверждаете: ':'Отклоняете (ошибка в отчёте): ')+(x.name||'?')+', '+ruDate(x.date)+', '+sgn(Number(x.amount))+'?'))return;
   try{
     const r=await rpc('ev_leave_decide',{p_token:S.token,p_branch:x.branch,p_date:x.date,p_person:Number(x.person_id),p_decision:dec,p_note:null},10000);
