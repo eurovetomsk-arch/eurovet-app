@@ -694,3 +694,20 @@ body.ui2 .month-card .srow.big b{font-size:22px}
 body.ui2 .month-card .mst{display:inline-block;margin-left:6px;font-size:12px;font-weight:700;color:var(--ev-soft)}
 body.ui2 .month-card .mst.ok{color:#1E7A3F}
 body.ui2 .month-card .mst.due{color:#9A5B00}
+
+/* 2.0.36: месяц крупно */
+body.ui2 .month-card{padding:18px 16px}
+body.ui2 .month-card .mc-title{font-size:15px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--ev-soft);margin-bottom:10px}
+body.ui2 .month-card .mc-halves{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+body.ui2 .month-card .mhalf{padding:12px;border-radius:14px;background:#F1F6F7;border:1px solid var(--ev-line)}
+body.ui2 .month-card .mhalf.ok{background:#EAF7EE;border-color:#9BD3AE}
+body.ui2 .month-card .mhalf.due{background:#FFF4E5;border-color:#F2C27A}
+body.ui2 .month-card .mh-l{font-size:13px;font-weight:700;color:var(--ev-soft)}
+body.ui2 .month-card .mh-v{font-size:22px;font-weight:800;margin:4px 0 2px;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ev-ink)}
+body.ui2 .month-card .mh-s{font-size:12px;font-weight:700;color:var(--ev-soft)}
+body.ui2 .month-card .mhalf.ok .mh-s{color:#1E7A3F}
+body.ui2 .month-card .mhalf.due .mh-s{color:#9A5B00}
+body.ui2 .month-card .mc-total{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:12px;padding:14px 16px;border-radius:16px;background:linear-gradient(180deg,#3A9AB0,#2A7D90);color:#fff}
+body.ui2 .month-card .mc-total span{font-size:15px;font-weight:700}
+body.ui2 .month-card .mc-total b{font-size:30px;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:360px){body.ui2 .month-card .mh-v{font-size:18px}body.ui2 .month-card .mc-total b{font-size:24px}}

@@ -330,9 +330,11 @@ function monthCardsHtml(){
     const done=!!(p1&&p1.closed&&p2&&p2.closed);
     const st=p=>!p?['ещё не начался','']:paidSet.has(String(p.from))?['✓ выплачено',' ok']:p.closed?['к выплате',' due']:['идёт период',''];
     const row=(p,lab)=>{const z=st(p);return '<div class="srow"><span>'+lab+'</span><span><b>'+(p?money(Number(p.total||0)):'—')+'</b> <small class="mst'+z[1]+'">'+z[0]+'</small></span></div>'};
-    h+='<div class="card month-card"><div class="srow big"><span><b>'+M[m-1][0].toUpperCase()+M[m-1].slice(1)+' '+y+'</b><br><small>'+(done?'итого за месяц':'пока за месяц')+'</small></span><b>'+money(tot)+'</b></div>'
-      +row(p1,'1–15 '+['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][m-1])
-      +row(p2,'16–'+last+' '+['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][m-1])+'</div>';
+    const mn=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][m-1];
+    const half2=(p,lab)=>{const z=st(p);return '<div class="mhalf'+z[1]+'"><div class="mh-l">'+lab+'</div><div class="mh-v">'+(p?money(Number(p.total||0)):'—')+'</div><div class="mh-s">'+z[0]+'</div></div>'};
+    h+='<div class="card month-card"><div class="mc-title">'+M[m-1][0].toUpperCase()+M[m-1].slice(1)+' '+y+'</div>'
+      +'<div class="mc-halves">'+half2(p1,'1–15 '+mn)+half2(p2,'16–'+last+' '+mn)+'</div>'
+      +'<div class="mc-total"><span>'+(done?'Итого за месяц':'Пока за месяц')+'</span><b>'+money(tot)+'</b></div></div>';
   });
   return h;
 }
