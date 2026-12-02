@@ -668,7 +668,8 @@ body.ui2 .srow.grow.ppl-done .ppl-badge{color:#1E7A3F;background:#CFEFD9;padding
 }
 /* 2.0.31: ноутбук и компьютер — меню слева, широкий контент, окна по центру. Телефон не меняется. */
 @media(min-width:1000px){
-  html body.ui2{padding-left:208px}
+  html body.ui2:not(.login-mode){padding-left:208px}
+  html body.ui2.login-mode .nv{display:none}
   html body.ui2 main{max-width:1040px;padding:22px 28px 40px}
   html body.ui2 header{padding-left:max(28px,calc((100% - 1040px)/2 + 28px));padding-right:max(28px,calc((100% - 1040px)/2 + 28px))}
   html body.ui2 .nv{position:fixed;top:0;bottom:0;left:0;right:auto;width:208px;margin:0;transform:none;-webkit-transform:none;flex-direction:column;justify-content:flex-start;gap:4px;padding:96px 10px 20px;border-top:0;border-right:1px solid rgba(255,255,255,.14)}
@@ -677,7 +678,8 @@ body.ui2 .srow.grow.ppl-done .ppl-badge{color:#1E7A3F;background:#CFEFD9;padding
   html body.ui2 .nv button.on{box-shadow:inset 3px 0 0 var(--ev-mint)}
   html body.ui2 .bar{left:208px;right:0;width:auto;margin:0;transform:none;-webkit-transform:none}
   html body.ui2 .bar .in{max-width:1040px}
-  html body.ui2 .ov{align-items:center;justify-content:center;padding-left:208px}
+  html body.ui2 .ov{align-items:center;justify-content:center}
+  html body.ui2:not(.login-mode) .ov{padding-left:208px}
   html body.ui2 .ov>.card{max-width:640px;border-radius:24px;padding-bottom:26px}
   html body.ui2 .toast{max-width:520px;margin-left:calc(50% - 156px)}
   html body.ui2 .ui2-home,html body.ui2 .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
