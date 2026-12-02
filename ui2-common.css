@@ -328,9 +328,9 @@ body.ui2 .money-card .money-lead{font-size:13.5px;line-height:1.45;color:var(--e
 body.ui2 .period{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:10px;align-items:center;margin:16px 0 0}
 body.ui2 .pn{width:48px;height:48px;min-width:48px;padding:0;border-radius:50%;font-size:26px;line-height:1;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18)}
 body.ui2 .pn:disabled{opacity:.35}
-body.ui2 .pc{text-align:center;padding:9px 10px;border-radius:18px;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.18);min-width:0}
-body.ui2 .pc b{display:block;color:#fff;font-size:18px;font-weight:800;line-height:1.2}
-body.ui2 .pc small{display:block;color:rgba(234,246,248,.72);font-size:12px;line-height:1.25;margin-top:2px}
+body.ui2 .period .pc{text-align:center;padding:9px 10px;border-radius:18px;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.18);min-width:0}
+body.ui2 .period .pc b{display:block;color:#fff;font-size:18px;font-weight:800;line-height:1.2}
+body.ui2 .period .pc small{display:block;color:rgba(234,246,248,.72);font-size:12px;line-height:1.25;margin-top:2px}
 body.ui2 .dseg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:12px 0 16px;border-radius:16px;background:rgba(3,22,28,.35);border:1px solid rgba(255,255,255,.1)}
 body.ui2 .dseg button{height:42px;padding:0 8px;border:0;border-radius:12px;background:transparent;color:rgba(234,246,248,.72);font-size:14px;font-weight:700}
 body.ui2 .dseg button.on{background:linear-gradient(180deg,#3A9AB0,#2A7D90);color:#fff;box-shadow:0 4px 12px rgba(42,125,144,.45),inset 0 1px 0 rgba(255,255,255,.25)}
@@ -424,7 +424,7 @@ body.ui2 .k-staff .tile{padding-left:8px;padding-right:8px;font-size:14px;white-
   body.ui2 .cal .d{height:43px;font-size:13px;border-radius:10px}
   body.ui2 .period{grid-template-columns:44px minmax(0,1fr) 44px;gap:7px}
   body.ui2 .pn{width:44px;height:44px;min-width:44px}
-  body.ui2 .pc b{font-size:16px}
+  body.ui2 .period .pc b{font-size:16px}
   body.ui2 .bar{padding-left:10px;padding-right:10px}
   body.ui2 .bar .in{gap:7px}
   body.ui2 .bar .btn{min-width:0;max-width:54%;padding:10px 11px;font-size:14px}
