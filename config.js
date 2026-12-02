@@ -67,7 +67,7 @@ window.EVROVET_UI2_CONFIG=Object.freeze({
   /* Ведомость (свод §13): человек с двумя ролями стоит в одной группе — по основной роли.
      Порядок групп и исключения по человеку (номер -> роль). сотрудник с ролями админ+врач — администратор; КЦ, выходящий админом, — колл-центр; врач, выходящий ассистентом, — врач. */
   primaryRoleOrder:Object.freeze(['callcenter','admin','doctor','assistant','outsource']),
-  primaryRoleByPerson:Object.freeze({}),
+  primaryRoleByPerson:Object.freeze({'31':'callcenter'}),
   navByRole:Object.freeze({
     default:Object.freeze(['home','schedule','accruals','menu']),
     courier:Object.freeze(['home','accruals','menu']),
