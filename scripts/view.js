@@ -296,7 +296,7 @@ async function loadVmNames(){
   try{const r=await rpc('ev_vm_names',{p_token:S.token},6000);if(r&&r.ok){S.vmNames=r.names||{};if(S.view==='ctl'||S.view==='form')paint()}}catch(e){}
   S.vmNamesBusy=false;
 }
-const FLAG_HINT={adv_pool:'Что это: админ списал аванс клиента, а приём этого аванса ни в одном отчёте не записан. Обычно аванс внесли в другой день и не отметили в поле «Аванс принят». Если аванс у клиента был — нажмите «Принять».',expense_cash:'Что это: из кассы выдали наличные. Проверьте, кому и за что (строка ниже). Если так и было — нажмите «Принять».',handover_diff:'Что это: утром касса не сошлась с вечерним остатком (даже если админ потом исправил). Суммы и причина — ниже. Если причина понятна — нажмите «Принять».',late_edit:'Отчёт изменён после 12:00 следующего дня: проверьте автора и причину.',locked_edit:'Изменён отчёт закрытого периода, по которому зарплата уже рассчитана: цифры могли разойтись с выплатой.'};
+const FLAG_HINT={adv_pool:'Что это: админ списал аванс клиента, а приём этого аванса ни в одном отчёте не записан. Обычно аванс внесли в другой день и не отметили в поле «Аванс принят». Если аванс у клиента был — подтвердите.',expense_cash:'Что это: из кассы выдали наличные. Проверьте, кому и за что (строка ниже). Если так и было — подтвердите.',handover_diff:'Что это: утром касса не сошлась с вечерним остатком (даже если админ потом исправил). Суммы и причина — ниже. Если причина понятна — подтвердите.',late_edit:'Отчёт изменён после 12:00 следующего дня: проверьте автора и причину.',locked_edit:'Изменён отчёт закрытого периода, по которому зарплата уже рассчитана: цифры могли разойтись с выплатой.'};
 const VM_COVERAGE_GAPS=[
   ['invoices_complete','не подтверждены счета'],
   ['revenue_summary_complete','не подтверждена выручка'],
@@ -326,20 +326,21 @@ function flagLine(f,where){
   const bt=(BRANCHES.find(b=>b.id===bid)||{}).title||bid;
   const who=where==='ctl'?'<small>'+esc(bt)+' · '+ruDate(dt)+'</small><br>':'';
   const vmDetail=f.code==='vm_partial'?vmCoverageText(vmCoverageForFlag(f)):'';
-  return '<div class="chk '+(f.accepted?'wait':bad?'bad':'warn')+'"><i>'+(f.accepted?'✓':'!')+'</i><div>'+who+'<b>'+esc(f.title)+'</b>'
+  const lvl=isHead()&&!f.accepted?'<small class="flv '+(bad?'flv-r':'flv-y')+'">'+(bad?'🔴 Нужен разбор: спросите администратора, затем примите с причиной':'🟡 Обычная операция: проверьте и подтвердите')+'</small>':'';
+  return '<div class="chk '+(f.accepted?'wait':bad?'bad':'warn flagy')+'"><i>'+(f.accepted?'✓':'!')+'</i><div>'+who+lvl+'<b>'+esc(f.title)+'</b>'
     +(nums?'<br><small>'+esc(nums)+'</small>':'')
     +(isHead()&&!f.accepted&&FLAG_HINT[f.code]?'<br><small>'+FLAG_HINT[f.code]+'</small>':'')+(isHead()&&(vmDetail||f.detail)?'<br><small>'+nameDetail(vmDetail||f.detail)+'</small>':'')
     +(f.accepted?'<br><small>принято руководителем</small>':'')
     +(where==='ctl'&&!f.accepted&&(f.blocked||['vm_not_checked','vm_partial'].includes(f.code))?'<br><small><b>Ждёт сверку Штаба</b></small>':'')
     +(where==='ctl'&&f.accepted&&f.accepted_by?'<br><small>принял: '+esc(f.accepted_by)+(f.accepted_at?' · '+omskAt(f.accepted_at):'')+'</small>':'')
-    +(isHead()&&!f.accepted&&!['vm_not_checked','vm_partial'].includes(f.code)?'<br><span class="fbtns"><button class="btn sec small" data-act="ctlquick" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">Принять</button><button class="btn sec small" data-act="fdet" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">Подробнее</button></span>':'')
+    +(isHead()&&!f.accepted&&!['vm_not_checked','vm_partial'].includes(f.code)?'<br><span class="fbtns"><button class="btn sec small" data-act="'+(bad&&where!=='ctl'?'accept':'ctlquick')+'" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">'+(bad?'Разобрался — принять':'Подтвердить')+'</button><button class="btn sec small" data-act="fdet" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">Подробнее</button></span>':'')
     +'</div></div>';
 }
 function flagsHtml(){
   const all=S.flags||[];if(!all.length)return'';
   const open=all.filter(f=>!f.accepted);
   return '<div class="card k-flags"><h2>Расхождения по отчёту: '+open.length+'</h2><p class="hint">'
-    +(isHead()?'Так их видите вы. «Принять» значит: разобрался, вопросов нет.':'Эти расхождения видите вы и руководитель. Проверьте цифры; если нашли ошибку, исправьте отчёт и укажите причину.')
+    +(isHead()?'🟡 Жёлтая — обычная операция, просто подтвердите. 🔴 Красная — нужен разбор: спросите администратора, потом примите с причиной.':'Эти расхождения видите вы и руководитель. Проверьте цифры; если нашли ошибку, исправьте отчёт и укажите причину.')
     +'</p>'+all.map(f=>flagLine(f,'form')).join('')+'</div>';
 }
 async function loadFlags(branch,date){

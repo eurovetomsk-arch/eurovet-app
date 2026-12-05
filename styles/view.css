@@ -218,7 +218,7 @@ button.sch-d.sel{outline:3px solid var(--acc);outline-offset:1px}
 .sch-grp{font-size:15px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:12px 0 2px}
 /* c13: просмотр сданного отчёта руководителем — только чтение */
 #app.ro input,#app.ro select,#app.ro textarea{opacity:.85}
-#app.ro button[data-act]:not([data-act="back"]):not([data-act="ctlquick"]):not([data-act="fdet"]):not([data-act="headfix"]):not([data-act="tochecks"]):not([data-act="flagdet"]){display:none}
+#app.ro button[data-act]:not([data-act="back"]):not([data-act="ctlquick"]):not([data-act="accept"]):not([data-act="fdet"]):not([data-act="headfix"]):not([data-act="tochecks"]):not([data-act="flagdet"]){display:none}
 /* c20: Контроль — «Принять всё» */
 .ctl-all{width:100%;margin:10px 0 2px}.ctl-done{margin-top:16px}.ctl-done summary{cursor:pointer;font-weight:700;padding:8px 0}
 /* L11 Врачебная заявка */
@@ -306,3 +306,7 @@ button.sch-d.sel{outline:3px solid var(--acc);outline-offset:1px}
 .mdd-opts.n3{grid-template-columns:1fr 1fr 1fr}
 .mdd-out{color:#bfe6ef;padding:0 4px}
 .md-empty p{margin:4px 0;font-weight:600;color:#1d2b30}
+
+/* 2.0.39: жёлтые карточки — обычная операция, красные — нужен разбор */
+.chk.warn.flagy,body.ui2 .chk.warn.flagy{background:#FDF3D0;color:#6B4E00}.flv{display:block;font-weight:700;margin-bottom:2px}.flv-r{color:var(--bad)}.flv-y{color:#8A6500}
+@media (prefers-color-scheme:dark){.chk.warn.flagy,body.ui2 .chk.warn.flagy{background:#3A3115;color:#F2D58A}.flv-y{color:#F2D58A}}
