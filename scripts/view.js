@@ -333,7 +333,7 @@ function flagLine(f,where){
     +(f.accepted?'<br><small>принято руководителем</small>':'')
     +(where==='ctl'&&!f.accepted&&(f.blocked||['vm_not_checked','vm_partial'].includes(f.code))?'<br><small><b>Ждёт сверку Штаба</b></small>':'')
     +(where==='ctl'&&f.accepted&&f.accepted_by?'<br><small>принял: '+esc(f.accepted_by)+(f.accepted_at?' · '+omskAt(f.accepted_at):'')+'</small>':'')
-    +(isHead()&&!f.accepted&&!['vm_not_checked','vm_partial'].includes(f.code)?'<br><span class="fbtns"><button class="btn sec small" data-act="'+(bad&&where!=='ctl'?'accept':'ctlquick')+'" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">'+(bad?'Разобрался — принять':'Подтвердить')+'</button><button class="btn sec small" data-act="fdet" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">Подробнее</button></span>':'')
+    +(isHead()&&!f.accepted&&!['vm_not_checked','vm_partial'].includes(f.code)?'<br><span class="fbtns"><button class="btn sec small" data-act="'+(where==='ctl'?'ctlquick':bad?'accept':'yaccept')+'" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">'+(bad?'Разобрался — принять':'Подтвердить')+'</button><button class="btn sec small" data-act="fdet" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">Подробнее</button></span>':'')
     +'</div></div>';
 }
 function flagsHtml(){
@@ -506,8 +506,8 @@ async function doAccept(ds,note){
     const mark=f=>{if((f.branch||S.branch)===ds.bid&&(f.date||S.date)===ds.dt&&f.code===ds.code&&(Number(f.version)||0)===ver)f.accepted=true};
     (S.ctl||[]).forEach(mark);(S.flags||[]).forEach(mark);
     if(S.view==='ctl')paint();
-    const fb=$('#flagbox');if(fb)fb.innerHTML=flagsHtml();
-    toast('Принято');
+    const fb=$('#flagbox');if(fb)fb.innerHTML=flagsHtml();S.revStatusAt=0;
+    toast(note&&note.startsWith('Жёлтая')?'Подтверждено':'Принято');
   }catch(e){toast(e.net?'Нет связи':'Ошибка сервера',5000)}
 }
 
@@ -841,6 +841,7 @@ document.addEventListener('click',async e=>{
     case'revbr':S.revBranch=d.b;paint();window.scrollTo(0,0);break;
     case'revgo':{const f=($('#revf')||{}).value,t=($('#revt')||{}).value;if(!f||!t||t<f){fieldError(f?'#revt':'#revf','Проверьте даты периода.');break}showRevenue(f,t);break}
     case'accept':acceptForm(d);break;
+    case'yaccept':doAccept(d,'Жёлтая карточка: подтверждено руководителем');break;
     case'ctlquick':ctlAccept([{branch:d.bid,date:d.dt,code:d.code,version:Number(d.ver)||0,confirm_money:true}]);break;
     case'ctlall':ctlAccept(ctlReady(S.ctl).map(ctlPayload));break;
     case'fdet':showFlagDetail(d);break;
