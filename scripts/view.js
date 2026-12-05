@@ -296,7 +296,7 @@ async function loadVmNames(){
   try{const r=await rpc('ev_vm_names',{p_token:S.token},6000);if(r&&r.ok){S.vmNames=r.names||{};if(S.view==='ctl'||S.view==='form')paint()}}catch(e){}
   S.vmNamesBusy=false;
 }
-const FLAG_HINT={late_edit:'Отчёт изменён после 12:00 следующего дня: проверьте автора и причину.',locked_edit:'Изменён отчёт закрытого периода, по которому зарплата уже рассчитана: цифры могли разойтись с выплатой.'};
+const FLAG_HINT={adv_pool:'Что это: админ списал аванс клиента, а приём этого аванса ни в одном отчёте не записан. Обычно аванс внесли в другой день и не отметили в поле «Аванс принят». Если аванс у клиента был — нажмите «Принять».',expense_cash:'Что это: из кассы выдали наличные. Проверьте, кому и за что (строка ниже). Если так и было — нажмите «Принять».',handover_diff:'Что это: утром касса не сошлась с вечерним остатком (даже если админ потом исправил). Суммы и причина — ниже. Если причина понятна — нажмите «Принять».',late_edit:'Отчёт изменён после 12:00 следующего дня: проверьте автора и причину.',locked_edit:'Изменён отчёт закрытого периода, по которому зарплата уже рассчитана: цифры могли разойтись с выплатой.'};
 const VM_COVERAGE_GAPS=[
   ['invoices_complete','не подтверждены счета'],
   ['revenue_summary_complete','не подтверждена выручка'],
@@ -328,11 +328,11 @@ function flagLine(f,where){
   const vmDetail=f.code==='vm_partial'?vmCoverageText(vmCoverageForFlag(f)):'';
   return '<div class="chk '+(f.accepted?'wait':bad?'bad':'warn')+'"><i>'+(f.accepted?'✓':'!')+'</i><div>'+who+'<b>'+esc(f.title)+'</b>'
     +(nums?'<br><small>'+esc(nums)+'</small>':'')
-    +(isHead()&&FLAG_HINT[f.code]?'<br><small>'+FLAG_HINT[f.code]+'</small>':'')+(isHead()&&(vmDetail||f.detail)?'<br><small>'+nameDetail(vmDetail||f.detail)+'</small>':'')
+    +(isHead()&&!f.accepted&&FLAG_HINT[f.code]?'<br><small>'+FLAG_HINT[f.code]+'</small>':'')+(isHead()&&(vmDetail||f.detail)?'<br><small>'+nameDetail(vmDetail||f.detail)+'</small>':'')
     +(f.accepted?'<br><small>принято руководителем</small>':'')
     +(where==='ctl'&&!f.accepted&&(f.blocked||['vm_not_checked','vm_partial'].includes(f.code))?'<br><small><b>Ждёт сверку Штаба</b></small>':'')
     +(where==='ctl'&&f.accepted&&f.accepted_by?'<br><small>принял: '+esc(f.accepted_by)+(f.accepted_at?' · '+omskAt(f.accepted_at):'')+'</small>':'')
-    +(isHead()&&!f.accepted&&!['vm_not_checked','vm_partial'].includes(f.code)?'<br><span class="fbtns"><button class="btn sec small" data-act="'+(where==='ctl'?'ctlquick':'accept')+'" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">Принять</button><button class="btn sec small" data-act="fdet" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">Подробнее</button></span>':'')
+    +(isHead()&&!f.accepted&&!['vm_not_checked','vm_partial'].includes(f.code)?'<br><span class="fbtns"><button class="btn sec small" data-act="ctlquick" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">Принять</button><button class="btn sec small" data-act="fdet" data-bid="'+esc(bid)+'" data-dt="'+esc(dt)+'" data-code="'+esc(f.code)+'" data-ver="'+(Number(f.version)||0)+'">Подробнее</button></span>':'')
     +'</div></div>';
 }
 function flagsHtml(){
@@ -392,10 +392,13 @@ async function ctlAccept(items){
   if(S.ctlBusy||!items.length)return;S.ctlBusy=true;closeOv();if(S.view==='ctl')paint();
   try{
     const r=await rpc('ev_accept_quick',{p_token:S.token,p_items:items.slice(0,500)},30000);
-    if(!r||!r.ok)toast(r&&r.error==='awaiting_shtab_check'?'Сначала нужна сверка Штаба':r&&r.error==='session'?'Сессия закончилась, войдите заново':'Не удалось принять',5000);
-    else toast(r.accepted?'Принято: '+r.accepted:'Уже было принято');
+    if(!r||!r.ok){
+      /* 2.0.38: в отчёте карточка может быть вне списка «Контроля» (старая дата) — тогда прежний путь: принять с причиной */
+      if(S.view!=='ctl'&&items.length===1&&!(r&&(r.error==='session'||r.error==='awaiting_shtab_check'))){const it=items[0];S.ctlBusy=false;acceptForm({bid:it.branch,dt:it.date,code:it.code,ver:it.version});return}
+      toast(r&&r.error==='awaiting_shtab_check'?'Сначала нужна сверка Штаба':r&&r.error==='session'?'Сессия закончилась, войдите заново':'Не удалось принять',5000);
+    }else toast(r.accepted?'Принято: '+r.accepted:'Уже было принято');
   }catch(e){toast(e.net?'Нет связи':'Ошибка сервера',5000)}
-  S.ctlBusy=false;S.revStatusAt=0;if(S.view==='ctl')await showControl();
+  S.ctlBusy=false;S.revStatusAt=0;if(S.view==='ctl')await showControl();else if(items[0]&&items[0].branch&&items[0].date)await loadFlags(items[0].branch,items[0].date);
 }
 /* c30: список старых дней для раздела «Старые, сверка невозможна»: по одной строке на филиал и дату (находка и строка сверки за один день не дублируются) */
 function ctlOldRows(flAll,cv){
