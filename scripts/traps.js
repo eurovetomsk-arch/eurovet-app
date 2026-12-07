@@ -54,9 +54,9 @@ function trapForeignHtml(x){
     +'<button class="btn" data-act="trap-subst-yes" data-name="'+esc(x.name)+'">Да, замена</button>'
     +'<button class="btn sec" style="margin-top:8px" data-act="trap-subst-drop" data-kind="'+esc(x.kind)+'" data-key="'+esc(x.key)+'" data-name="'+esc(x.name)+'">Убрать</button>';
 }
-/* Ловушка 6: расход из кассы без комментария (кроме «Инкассация МР» — её сверяет ловушка 5) */
+/* Ловушка 6: комментарий обязателен только у статьи «Другое» (слово Михаила 07.12): у остальных статья уже говорит, на что потрачено. Сервер (expense_no_comment) проверяет так же */
 function trapExpenseErrors(){
-  return (S.form.expenses||[]).map((e,i)=>e.article&&e.article!=='Инкассация МР'&&(e.comment||'').trim().length<3?'Расход №'+(i+1)+' «'+e.article+'»: напишите в комментарии, на что потрачено':null).filter(Boolean);
+  return (S.form.expenses||[]).map((e,i)=>e.article==='Другое'&&(e.comment||'').trim().length<3?'Расход №'+(i+1)+' «'+e.article+'»: напишите в комментарии, на что потрачено':null).filter(Boolean);
 }
 /* Ловушка 7: аптека с нулём при открытом филиале */
 function trapPharmZero(){return N(S.form.ph_val)===0&&S.form.pharmacy_closed!==true}
