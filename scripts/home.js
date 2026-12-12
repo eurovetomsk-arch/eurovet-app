@@ -38,6 +38,27 @@ async function loadHomeWho(){
   }catch(e){HOME_WHO.error=e.net?'Нет связи: сегодняшняя смена пока не загрузилась.':'Сегодняшняя смена пока не загрузилась.'}
   HOME_WHO.loading=false;homePaint();
 }
+/* 2.0.42 (S-92, слово Михаила 12.12): администратор, работавший вчера, сам сдаёт или исправляет вчерашний отчёт с любого устройства.
+   Сервер решает, кому можно (график вчера или приём кассы вчера) — ev_report_yesterday. Функции нет (сервер ещё не обновлён) — карточки нет. */
+const YREP={key:'',loading:false,date:null,rows:null};
+async function loadYesterday(){
+  const key=String(S.token||'')+'|'+omskToday();
+  if(!S.token||isHead()||YREP.loading||YREP.key===key)return;
+  YREP.key=key;YREP.loading=true;YREP.rows=null;YREP.date=null;
+  try{const r=await rpc('ev_report_yesterday',{p_token:S.token},8000);
+    if(r&&r.ok&&Array.isArray(r.branches)&&r.date===addDays(omskToday(),-1)){YREP.date=r.date;YREP.rows=r.branches}}
+  catch(e){if(e.net)YREP.key=''} /* нет связи — спросим при следующем открытии главной */
+  YREP.loading=false;homePaint();
+}
+function yrepHtml(){
+  if(isHead()||!YREP.rows||!YREP.rows.length||YREP.date!==addDays(omskToday(),-1))return '';
+  return YREP.rows.map(b=>{
+    const t=esc(b.title||homeBranchTitle(b.id)),d=esc(ruDate(YREP.date));
+    if(b.submitted===true)return '<div class="card quiet" id="yrep-'+esc(b.id)+'"><p class="hint" style="margin:0 0 6px">Вчера ('+d+') вы работали: '+t+'. Отчёт сдан.</p><button class="btn sec small" data-act="yrep" data-id="'+esc(b.id)+'">Исправить отчёт за '+d+'</button></div>';
+    if(b.submitted===false)return '<div class="chk bad" id="yrep-'+esc(b.id)+'"><i>!</i><div><b>Отчёт за '+d+' ('+t+') не сдан.</b><br>Вчера на смене были вы. Сдайте его сейчас — можно с этого устройства.<br><button class="btn" style="margin-top:8px" data-act="yrep" data-id="'+esc(b.id)+'">Сдать отчёт за '+d+'</button></div></div>';
+    return '<div class="chk warn" id="yrep-'+esc(b.id)+'"><i>!</i><div><b>Вчера ('+d+') вы работали: '+t+'.</b><br>Проверьте, что отчёт сдан. Если нет — сдайте его сейчас.<br><button class="btn" style="margin-top:8px" data-act="yrep" data-id="'+esc(b.id)+'">Открыть отчёт за '+d+'</button></div></div>';
+  }).join('');
+}
 function homeBranchTitle(id){
   const b=BRANCHES.find(x=>String(x.id)===String(id));
   return b?b.title.replace(/,\s*\d+$/,''):String(id||'филиале');
@@ -168,8 +189,8 @@ function showHomeBranches(){
 function viewBranch(){
   loadVacOverview();
   if(isCC()&&!isHead())loadCCToday();
-  if(isHead()){loadDayStatus();if(S.mr==null&&S.lv==null)loadMr();if(!S.revStatus||Date.now()-(S.revStatusAt||0)>60000)loadRevStatus()}else loadHomeWho();
-  let h='<section class="ui2-home-screen"><div class="ui2-greeting"><small>'+esc(stageRole(S.person))+'</small><h1>'+esc(stageGreeting(S.person))+'</h1></div>'+(isHead()?headDayLineHtml()+headTodayHtml():isAdminCC()?bothTodayHtml():homeTodayHtml())+vacReminderHtml()+homeSectionsHtml();
+  if(isHead()){loadDayStatus();if(S.mr==null&&S.lv==null)loadMr();if(!S.revStatus||Date.now()-(S.revStatusAt||0)>60000)loadRevStatus()}else{loadHomeWho();loadYesterday()}
+  let h='<section class="ui2-home-screen"><div class="ui2-greeting"><small>'+esc(stageRole(S.person))+'</small><h1>'+esc(stageGreeting(S.person))+'</h1></div>'+(isHead()?headDayLineHtml()+headTodayHtml():(yrepHtml()+(isAdminCC()?bothTodayHtml():homeTodayHtml())))+vacReminderHtml()+homeSectionsHtml();
   if(isHead())h+='<div class="mrbox">'+mrHtml0()+lvHtml()+'</div>'; /* ждущие подтверждения инкассации и отпуска — только если есть */
   if(S.queue.length)h+='<div class="card quiet"><p class="hint">Не отправлено отчётов: '+S.queue.length+'. Нажмите «'+(S.online?'онлайн':'нет связи')+'» вверху.</p></div>';
   return h+'</section>';

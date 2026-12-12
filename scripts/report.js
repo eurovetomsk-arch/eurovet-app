@@ -164,6 +164,7 @@ async function flush(auto,onlyUid){
       if(res.ok){
         S.queue=S.queue.filter(x=>x.uid!==it.uid);saveQueue();
         repDraftDrop(it); /* L34: черновик удаляется только после res.ok */
+        if(typeof YREP!=='undefined')YREP.key=''; /* 2.0.42: карточка «вчерашний не сдан» перечитается */
         if(S.done&&S.done.uid===it.uid&&typeof vmwStart==='function'){vmwStart(it.branch,it.date,Number(res.version)||0,!!(it.data&&Array.isArray(it.data.doctors)&&it.data.doctors.length))}   /* 2.0: экран «Ожидайте сверки» */
         else{try{vmcAfterSubmit(it.branch,it.date,Number(res.version)||0)}catch(e){}}
         if(S.done&&S.done.uid===it.uid){S.done.sent=true;S.done.version=res.version||S.done.version;S.flags=null;loadFlags(it.branch,it.date)}
@@ -483,6 +484,7 @@ function viewForm(){
   if(handoverGate())return handoverHtml()||'<div class="card"><h2>Приёмка кассы</h2><p class="hint">Проверяем принятую сумму…</p></div>';
   const f=S.form,c=S.ctx;let h='';
   if(!(c&&c.current))h+='<button class="btn sec small" data-act="back" style="margin:0 0 8px">‹ На главную</button>'; /* c26: видимый выход из формы без нижней панели; черновик сохраняется */
+  if(S.yday)h+='<div class="chk warn" id="ydayrep"><i>!</i><div><b>Отчёт за вчера, '+esc(ruDate(S.date))+'.</b> Вносите цифры за вчерашний день.</div></div>';
   if(S.subAdmin&&isHead())h+='<div class="chk warn" id="subadm"><i>!</i><div><b>Вы заполняете отчёт за администратора.</b> Сдача пойдёт от вашего имени.</div></div>';
   if(S.roHead)h+='<div class="chk ok" id="rohead"><i>👁</i><div><b>Просмотр отчёта</b> — только для чтения. Сдан'+(c.current&&c.current.submitted_at?' в '+hmOmsk(c.current.submitted_at):'')+(c.current?', версия '+c.current.version:'')+'.'+(headFixDateOk()?'<br><button class="btn small" style="margin-top:8px" data-act="headfix">Исправить отчёт</button>':' Исправить можно за последние 7 дней.')+'</div></div>';
   if(S.formErrors&&S.formErrors.length)h+='<div class="chk bad" id="form-errors"><i>!</i><div><b>Исправьте перед отправкой: '+S.formErrors.map(esc).join('; ')+'</b></div></div>';

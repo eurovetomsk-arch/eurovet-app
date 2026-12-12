@@ -132,25 +132,29 @@ function handoverCorrectGo(eventId){
    Меню → «Заменить администратора» с подтверждением (opts.asAdmin). */
 async function openBranch(id,opts){
   closeOv();
-  const asAdmin=!!(opts&&opts.asAdmin),headView=isHead()&&!asAdmin;
+  const asAdmin=!!(opts&&opts.asAdmin),headView=isHead()&&!asAdmin,yday=!isHead()&&!!(opts&&opts.yesterday);
   S.reportVmDecisions='';
-  S.roHead=false;S.headFix=false;S.nosub=false;S.nosubInfo=null;S.subAdmin=asAdmin;
+  if(yday&&S.queue.some(x=>x.date===omskToday())){toast('Сначала дождитесь отправки сегодняшнего отчёта (вверху «ждёт»), потом откройте вчерашний.',7000);return} /* 2.0.42: смена филиала в сессии не должна задеть неотправленный сегодняшний */
+  S.roHead=false;S.headFix=false;S.nosub=false;S.nosubInfo=null;S.subAdmin=asAdmin;S.yday=false;
   if(!isHead()){S.date=omskToday();S.dateManual=false;}
   S.branch=id;S.busy=true;render();
   let ctx=null;S.ctxOffline=false;
   try{
     const selection=await rpc('ev_select_branch',{p_token:S.token,p_branch:id});if(!selection.ok){toast(selection.error==='session'?'Сессия закончилась. Возможно, выполнен вход с другого устройства.':'Нет доступа к филиалу');S.busy=false;render();return;}
-    if(!isHead())S.date=selection.date;
+    if(!isHead())S.date=yday?addDays(selection.date,-1):selection.date; /* 2.0.42: вчерашний отчёт — сервер сам проверит право (S-92) */
+    S.yday=yday;
     const t0=Date.now();
     try{ctx=await rpc('ev_context',{p_token:S.token,p_branch:id,p_date:S.date},8000)}
     catch(e1){if(!e1.net||Date.now()-t0>3000)throw e1;ctx=await rpc('ev_context',{p_token:S.token,p_branch:id,p_date:S.date},6000)} // быстрый сбой сети — одна повторная попытка; зависание не удваиваем
     if(!ctx.ok){
       if(ctx.error==='session'){S.busy=false;S.token=null;LS.del('ev_token');S.view='login';toast('Сессия закончилась. Войдите заново.');render();return}
+      if(yday){toast(ctx.error==='forbidden'?'Отчёт за вчера по этому филиалу вам сдать нельзя: вчера вы не работали здесь по графику.':'Ошибка: '+ctx.error,7000);S.yday=false;S.date=omskToday();S.busy=false;render();return}
       toast('Ошибка: '+ctx.error);S.busy=false;render();return;
     }
     {const keep=Object.assign({},ctx);keep.prev=null;keep.current=null;LS.set('ev_ctx:'+id,keep)} // в запас — только списки; остаток и сданный отчёт не храним
   }catch(e){
     if(!e.net){toast('Ошибка сервера ('+e.http+')');S.busy=false;render();return}
+    if(yday){toast('Нет связи. Отчёт за вчера можно открыть только при связи с сервером.',7000);S.yday=false;S.date=omskToday();S.busy=false;render();return}
     ctx=LS.get('ev_ctx:'+id);
     if(!ctx){toast('Нет связи, и для этого филиала нет сохранённого списка. Подключитесь к интернету.',7000);S.busy=false;render();return}
     S.ctxOffline=true;

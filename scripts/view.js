@@ -745,6 +745,7 @@ document.addEventListener('click',async e=>{
     case'loginchange':S.loginStep='number';S.loginNumber='';S.loginPin='';render();break;
     case'logindel':loginKeyPress(a);break;
     case'logindigit':loginKeyPress(a,d.n);break;
+    case'yrep':openBranch(d.id,{yesterday:true});break;
     case'branch':{const dt=$('#dt');if(dt&&dt.value)S.date=dt.value;S.dateManual=S.date!==omskToday();openBranch(d.id);break}
     case'reloadctx':openBranch(S.branch);break;
     case'back':closeOv();saveDraftNow();S.view='branch';S.form=null;S.roHead=false;S.headFix=false;S.nosub=false;S.subAdmin=false;render();break;
