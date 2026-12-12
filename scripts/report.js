@@ -3,7 +3,7 @@
 const emptyForm=()=>({admins:{},doctors:{},no_doctor:false,others:[],total:'',cash:'',cashless:'',ph_val:'',ph_cash:'',ph_cashless:'',
   open:'',expenses:[],close:'',assistants:{},no_assistant:false,note:'',adv_cash:'',adv_cashless:'',adv_out:'',comp:'',cert:'',nc_comment:'',debt:'',debt_comment:'',repaid:'',diff_reason:'',corr_reason:''});
 /* L34a: черновик правки руководителя — отдельный ключ (буква h), не смешивается с черновиком админа на том же телефоне */
-const draftKey=()=>'ev_draft2:'+(S.headFix?'h':'')+(S.person?S.person.id:0)+':'+S.branch+':'+S.date;
+const draftKey=()=>'ev_draft2:'+(S.headFix?'h':'')+(S.person?S.person.id:0)+':'+S.branch+':'+(S.ydayDate||S.date);
 const HEAD_REASON_MIN=15; // сервер: руководитель после окна — причина от 15 знаков
 const corrMin=()=>S.headFix?HEAD_REASON_MIN:3;
 /* L34a: «Исправить отчёт» — руководитель открывает сданную версию в обычной форме */
@@ -150,6 +150,7 @@ async function flush(auto,onlyUid){
   try{
     for(const it of S.queue.slice()){
       if(onlyUid&&it.uid!==onlyUid)continue;
+      if(it.yesterdayActor&&String(S.person?.id)!==it.yesterdayActor){it.status='need_login';continue}
       if(it.status==='needs_reason')continue;
       if(it.status==='error')continue; // постоянный отказ не повторяем вместе с новыми отчётами
       let res;
@@ -172,7 +173,7 @@ async function flush(auto,onlyUid){
         S.token=null;LS.del('ev_token');S.view='login';it.status='need_login';break;
       }else if(res.error==='reason_required'){it.status='needs_reason';it.minLen=Number(res.min_len)||null} /* L34a: сервер говорит, сколько знаков нужно */
       else if(res.error==='conflict'){it.status='offline'}
-      else if(REP_REJECT[res.error]){await repReject(it,res)} /* L34: содержательный отказ — без повтора, назад в форму */
+      else if(REP_REJECT[res.error]||(it.yesterdayActor&&res.error==='handover_required')){await repReject(it,res)} /* L34: содержательный отказ — без повтора, назад в форму */
       else{it.status='error';it.err=String(res.error||'ошибка')}
     }
   }finally{
@@ -195,6 +196,18 @@ function kick(auto=true){
 
 /* L34: защита от двойного нажатия «Отправить» — пока идёт одна сдача, вторая не начинается */
 let submitting=false;
+const yesterdayCashMissing=()=>!!(S.yday&&!S.ctx?.current&&openingState().mode!=='linked');
+const yesterdayCashMessage='За этот день нет подписанной приёмки кассы. Черновик можно сохранить; для отправки нужна сверка приёмки.';
+function yesterdayReportReady(){
+  if(!S.yday)return true;
+  if(!S.ydayDate||S.ydayDate!==S.date||S.ydayDate!==addDays(omskToday(),-1)){
+    saveDraftNow();toast('Эта дата уже недоступна для сдачи за вчера. Черновик сохранён.');return false;
+  }
+  if(yesterdayCashMissing()){
+    saveDraftNow();toast(handoverHere()?.ctx?.ok?yesterdayCashMessage:'Не удалось проверить приёмку за этот день. Черновик сохранён.');return false;
+  }
+  return true;
+}
 async function submit(){
   if(submitting)return;
   submitting=true;
@@ -202,7 +215,7 @@ async function submit(){
     const form=S.form, pending=transitForReport()||
       (S.transit?.head_safe===true&&!S.ctxOffline&&navigator.onLine&&canReport()?loadTransit(S.branch,S.date):null);
     if(pending)await pending;
-    if(S.view!=='form'||!form||S.form!==form)return;
+    if(S.view!=='form'||!form||S.form!==form||!yesterdayReportReady())return;
     const v=validate();
     if(v.errs.length){
       S.formErrors=v.errs.slice();render();
@@ -220,14 +233,16 @@ async function submit(){
       return;
     }
     if(!(await trapGate()))return; /* 2.0: ловушки отчёта (traps.js) */
+    if(S.view!=='form'||S.form!==form||!yesterdayReportReady())return;
     const data=Object.assign(buildData(v.calc),trapData());
     /* L34: черновик НЕ удаляется до ответа сервера: сохраняем его сразу (без задержки) с пометкой sent —
        это запасная копия отправленного, в форму при открытии она не подставляется (login.js), пока не придёт отказ */
     const dk=draftKey(),dts=Date.now(),u=uid();clearTimeout(draftT);
     LS.set(dk,{ts:dts,form:S.form,sent:u});
-    const it={uid:u,branch:S.branch,date:S.date,data,reason:S.ctx.current?S.form.corr_reason.trim():null,
+    const it={uid:u,branch:S.branch,date:S.ydayDate||S.date,data,reason:S.ctx.current?S.form.corr_reason.trim():null,
       client_time:new Date().toISOString(),status:'new',branchTitle:(BRANCHES.find(b=>b.id===S.branch)||{}).title,
       summary:summaryText(data),dk,dts};
+    if(S.yday)it.yesterdayActor=String(S.person.id);
     S.queue.push(it);
     if(!saveQueue()){toast('Не удалось сохранить на устройстве! Скопируйте итоги вручную.',8000)}
     S.done={uid:it.uid,sent:false,version:null,summary:it.summary,branch:it.branchTitle,date:S.date};
@@ -282,11 +297,11 @@ async function repRejectText(it,res){
   return 'Сервер не принял отчёт ('+res.error+').';
 }
 async function repReject(it,res){
-  const text=await repRejectText(it,res);
+  const text=it.yesterdayActor&&res.error==='handover_required'?yesterdayCashMessage:await repRejectText(it,res);
   const k=repDraftKey(it),d=LS.get(k),form=repFormOf(it);
   /* черновик один: копию отправленного делаем обычным черновиком; новую правку (без пометки sent) не трогаем */
   if(!d||d.sent===it.uid)LS.set(k,{ts:Date.now(),form});
-  const rej={code:res.error,text,branch:it.branch,date:it.date,branchTitle:it.branchTitle,dk:k,form,summary:it.summary};
+  const rej={code:res.error,text,branch:it.branch,date:it.date,branchTitle:it.branchTitle,dk:k,form,summary:it.summary,yesterday:!!it.yesterdayActor};
   /* исправимое в форме (состав, данные) — убираем из очереди; неисправимое (дата прошла, нет доступа) — оставляем
      в очереди с ошибкой: там «Копировать итоги» и «Убрать из очереди», сам не повторяется */
   if(REP_KEEP[res.error]){it.status='error';it.err=text}else S.queue=S.queue.filter(x=>x.uid!==it.uid);
@@ -299,14 +314,17 @@ async function repBackToForm(){
   const r=S.done&&S.done.rejected;if(!r)return;
   const form=Object.assign(emptyForm(),r.form),keep=S.done;
   S.done=null;S.formErrors=[];
-  if(S.ctx&&S.branch===r.branch&&S.date===r.date){
+  if(S.ctx&&S.branch===r.branch&&S.date===r.date&&(!r.yesterday||S.ydayDate===r.date)){
     S.form=form;S.draftTs=Date.now();LS.set(r.dk,{ts:S.draftTs,form});S.view='form';render();
     if(!S.ctxOffline)loadTransit(r.branch,r.date);
+    if(r.yesterday&&!S.ctxOffline)loadHandover();
     setTimeout(()=>{const e=document.querySelector('.k-staff');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})},0);
     return;
   }
   const d=LS.get(r.dk);if(!d||d.sent)LS.set(r.dk,{ts:Date.now(),form});
-  S.date=r.date;S.dateManual=true;await openBranch(r.branch); // форма откроется из черновика
+  if(!r.yesterday){S.date=r.date;S.dateManual=true}
+  await openBranch(r.branch,{yesterday:r.yesterday?r.date:null});
+  if(r.yesterday&&S.view==='done'){S.done=keep;render();return}
   if(S.view==='form'&&(S.branch!==r.branch||S.date!==r.date)){ // дата уже другая (сдать за прошедший день нельзя) — назад к экрану отказа
     S.form=null;S.done=keep;S.view='done';render();toast('Отчёт за '+ruDate(r.date)+' в форме уже не открыть. Скопируйте итоги и напишите руководителю.',8000);
   }else if(S.view==='form'&&S.roHead&&typeof headFix==='function')headFix(); // L34a: правка руководителя — сразу в форму правки
@@ -370,15 +388,15 @@ function handoverHtml(){
   const p=handoverPending(S.branch,S.date);
   const sourceOk=!!(h.source&&h.source.report_date&&h.source.fingerprint);
   let x='<div class="card"><h2>Приёмка кассы</h2>'+
-    '<p class="hint">Пересчитайте наличные и укажите, сколько приняли</p>';
+    (S.yday?'':'<p class="hint">Пересчитайте наличные и укажите, сколько приняли</p>');
   if(sourceOk&&h.expected!=null&&isFinite(Number(h.expected)))x+='<div class="sum"><span>Должно быть в кассе</span><b>'+money(Number(h.expected))+'</b></div><p class="hint">Источник: итог отчёта за '+ruDate(h.source.report_date)+', версия '+h.source.report_version+'.</p>';
   else x+='<div class="chk warn"><i>!</i><div>Нет подтверждённого предыдущего отчёта — ожидаемую сумму определить нельзя.</div></div>';
   if(s.offline||h.cached)x+='<div class="chk warn"><i>!</i><div>Показан последний сохранённый источник. При отправке сервер заново проверит его версию; устаревшую приёмку не примет.</div></div>';
   if(h.current){
     const bad=h.current.status==='discrepancy'&&Math.abs(Number(h.current.diff))>CFG.tol;
     x+='<div class="chk '+(bad?'bad':'ok')+'"><i>'+(bad?'!':'✓')+'</i><div><b>'+(bad?'Есть расхождение':'Касса принята')+'</b><br>Фактически: '+money(Number(h.current.actual))+(h.current.diff!=null?' · разница '+money(Number(h.current.diff)):'')+'<br><small>'+esc(h.current.accepted_by)+' · '+new Date(h.current.accepted_at).toLocaleString('ru-RU',{timeZone:'Asia/Omsk'})+' · сумма уже перенесена в отчёт</small></div></div>';
-    if(h.can_correct)x+='<button class="btn sec small" data-act="hocorrect">Исправить отдельной записью</button>';
-  }else if(h.can_accept&&sourceOk){
+    if(h.can_correct&&!S.yday)x+='<button class="btn sec small" data-act="hocorrect">Исправить отдельной записью</button>';
+  }else if(h.can_accept&&sourceOk&&!S.yday){
     x+='<label class="f"><span>Фактически принято</span><input id="ho-actual" inputmode="decimal" autocomplete="off" placeholder="Введите сумму руками"></label>'+
       '<p class="hint">Укажите фактическую сумму принятых денег. Вводить нужно всегда, даже если сумма совпала.</p>'+
       '<p class="hint">Принимает: <b>'+esc(S.person&&S.person.name)+'</b>. Нажатие — ваша персональная отметка о фактически принятой сумме.</p>'+
@@ -495,7 +513,8 @@ function viewForm(){
   if(c.current)h+='<button class="btn sec small" data-act="back" style="margin:0 0 8px">Выбрать другую дату</button>';
   if(c.current)h+='<div id="flagbox">'+flagsHtml()+'</div>';
 
-  h+=handoverHtml();
+  if(yesterdayCashMissing())h+='<div class="chk warn"><i>!</i><div>'+esc(handoverHere()?.ctx?.ok?yesterdayCashMessage:'Не удалось проверить приёмку за этот день. Черновик можно сохранить.')+'</div></div>';
+  else h+=handoverHtml();
 
   h+='<div class="card k-staff"><h2>Смена'+hbtn('admins')+'</h2><h3>Администраторы</h3><div class="tiles">'+
     c.admins.map(a=>'<button class="tile'+(f.admins[a.id]?' on':'')+'" data-act="tog" data-g="admins" data-id="'+a.id+'">'+esc(a.name)+'</button>').join('')+'</div>';

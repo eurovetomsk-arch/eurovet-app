@@ -17,7 +17,7 @@ function netBadge(){
 }
 
 let evHistoryReady=false,evHistoryApplying=false,evHistoryView=null;
-function evNavSnapshot(){return{view:S.view,branch:S.branch,date:S.date,wkFrom:S.wkFrom||null,wkTo:S.wkTo||null,sch:S.sch?{m:S.sch.m,tab:S.sch.tab,day:S.sch.day,flt:S.sch.flt}:null}}
+function evNavSnapshot(){return{view:S.view,branch:S.branch,date:S.date,ydayDate:S.ydayDate||null,wkFrom:S.wkFrom||null,wkTo:S.wkTo||null,sch:S.sch?{m:S.sch.m,tab:S.sch.tab,day:S.sch.day,flt:S.sch.flt}:null}}
 function evSyncHistory(){
   const snap=evNavSnapshot();
   if(evHistoryApplying){evHistoryView=snap.view;return}
@@ -96,8 +96,12 @@ function render(){
 window.addEventListener('popstate',e=>{
   if(typeof vmwBlockBack==='function'&&vmwBlockBack())return; /* экран «Ожидайте сверки»: назад не выводит */
   const x=e.state&&e.state.evrovet;if(!x)return;
+  const leavingYesterday=S.yday&&S.view==='form';
+  if(leavingYesterday){saveDraftNow();S.form=null;S.ctx=null}
+  clearYesterdayReport();
   evHistoryApplying=true;
-  S.view=x.view||homeView();S.branch=x.branch||null;S.date=x.date||omskToday();
+  S.view=(leavingYesterday||x.ydayDate)&&x.view==='form'?'branch':x.view||homeView();
+  S.branch=x.branch||null;S.date=x.ydayDate?omskToday():x.date||omskToday();
   if(S.view==='dose'&&typeof doseRestoreHistory==='function')doseRestoreHistory(e.state&&e.state.dose);
   if(x.wkFrom){S.wkFrom=x.wkFrom;S.wkTo=x.wkTo}
   if(x.sch){const s=schEnsure();s.m=x.sch.m;s.tab=x.sch.tab;s.day=x.sch.day;s.flt=x.sch.flt||''}
@@ -745,10 +749,10 @@ document.addEventListener('click',async e=>{
     case'loginchange':S.loginStep='number';S.loginNumber='';S.loginPin='';render();break;
     case'logindel':loginKeyPress(a);break;
     case'logindigit':loginKeyPress(a,d.n);break;
-    case'yrep':openBranch(d.id,{yesterday:true});break;
+    case'yrep':if(yrepAvailable()&&YREP.rows?.some(row=>row.id===d.id))openBranch(d.id,{yesterday:YREP.date});break;
     case'branch':{const dt=$('#dt');if(dt&&dt.value)S.date=dt.value;S.dateManual=S.date!==omskToday();openBranch(d.id);break}
-    case'reloadctx':openBranch(S.branch);break;
-    case'back':closeOv();saveDraftNow();S.view='branch';S.form=null;S.roHead=false;S.headFix=false;S.nosub=false;S.subAdmin=false;render();break;
+    case'reloadctx':openBranch(S.branch,{yesterday:S.ydayDate});break;
+    case'back':closeOv();saveDraftNow();clearYesterdayReport();S.view='branch';S.form=null;S.roHead=false;S.headFix=false;S.nosub=false;S.subAdmin=false;render();break;
     case'ccopen':closeOv();showCC();break;
     case'ccper':showCC(d.from,d.to);break;
     case'ccmark':ccMarkAsk(d.dt,d.on==='1');break;
@@ -785,9 +789,9 @@ document.addEventListener('click',async e=>{
     case'dropq':{const it=S.queue.find(x=>x.uid===d.id);if(!it)break;if(!confirm('Убрать старую отправку ('+it.branchTitle+', '+ruDate(it.date)+') из очереди на этом устройстве? Уже принятые отчёты и сегодняшний отчёт не изменятся. Итоги можно сначала скопировать.'))break;S.queue=S.queue.filter(x=>x.uid!==d.id);if(S.done&&S.done.uid===it.uid){S.done=null;if(S.view==='done')S.view='branch'}clearTimeout(toast.t);$('#toastwrap').innerHTML='';saveQueue();showQueue();render();break}
     case'retryq':{const it=S.queue.find(x=>x.uid===d.id);if(!it)break;it.status='new';it.err='';saveQueue();closeOv();await flush(false,it.uid);break}
     case'drophq':{const it=S.handoverQueue.find(x=>x.uid===d.id);if(!it)break;if(!confirm('Убрать неотправленную приёмку кассы из очереди?'))break;S.handoverQueue=S.handoverQueue.filter(x=>x.uid!==d.id);saveHandoverQueue();showQueue();render();break}
-    case'vmwfix':{S.vmw=null;S.done=null;S.form=null;openBranch(d.branch);break}
+    case'vmwfix':{S.vmw=null;S.done=null;S.form=null;openBranch(d.branch,{yesterday:S.ydayDate});break}
     case'vmwhome':S.vmw=null;
-    case'newrep':S.done=null;S.form=null;S.view='branch';S.date=omskToday();S.dateManual=false;if(!isHead()&&!S.queue.length&&!S.handoverQueue.length){logout();break}render();break; // 1.65: после сданного отчёта админ выходит сам
+    case'newrep':S.done=null;S.form=null;S.view='branch';clearYesterdayReport();S.date=omskToday();S.dateManual=false;if(!isHead()&&!S.queue.length&&!S.handoverQueue.length){logout();break}render();break; // 1.65: после сданного отчёта админ выходит сам
     case'menu':showMenu();break;
     case'schappt':{const s=schEnsure();s.apptDay=d.d;if(apptAllowed()&&apptInWindow(d.d)&&APPT.status==='idle')loadAppointments();else paint();break}
     case'schedopen':showSched();break;
@@ -871,7 +875,12 @@ document.addEventListener('keydown',e=>{
 window.addEventListener('online',()=>{S.online=true;setHeader();if(S.view==='login')render();kick()});
 window.addEventListener('offline',()=>{S.online=false;setHeader();if(S.view==='login')render()});
 function syncDate(){ // приложение могло неделю висеть открытым: если дату руками не меняли — всегда сегодняшняя
+  if(S.yday)return;
   if(!S.dateManual&&S.date!==omskToday()){S.date=omskToday();if(S.view==='branch'&&S.token)render()}
+}
+function clearYesterdayReport(){
+  if(!S.yday)return;
+  S.yday=false;S.ydayDate=null;S.date=omskToday();S.dateManual=false;
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncDate();kick()}});
 window.addEventListener('pageshow',()=>{syncDate();kick()});
@@ -920,4 +929,4 @@ function idleCheck(){if(S.token&&!isHead()&&Date.now()-accessLastAct>IDLE_MS){tr
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)idleCheck()});
 ['click','keydown','touchstart','input'].forEach(ev=>document.addEventListener(ev,()=>{if(S.token)touchAct()},{passive:true,capture:true}));
 setInterval(idleCheck,10000);
-window.addEventListener('pagehide',()=>{if(S.token){const token=S.token;S.token=null;S.person=null;fetch(CFG.url+'/rest/v1/rpc/ev_logout',{method:'POST',headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key,'Content-Type':'application/json'},body:JSON.stringify({p_token:token}),keepalive:true}).catch(()=>{});}});
+window.addEventListener('pagehide',()=>{if(S.yday)saveDraftNow();if(S.token){const token=S.token;S.token=null;S.person=null;fetch(CFG.url+'/rest/v1/rpc/ev_logout',{method:'POST',headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key,'Content-Type':'application/json'},body:JSON.stringify({p_token:token}),keepalive:true}).catch(()=>{});}});

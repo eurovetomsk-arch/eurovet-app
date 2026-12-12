@@ -24,7 +24,7 @@ async function doLogin(pin){
   }catch(e){toast(e.net?'Нет связи с сервером. Проверьте интернет.':'Ошибка сервера ('+e.http+')',6000)}
   S.loginPin='';S.busy=false;render();
 }
-function logout(){if(S.token)rpc('ev_logout',{p_token:S.token}).catch(()=>{});S.sch=null;apptReset();S.token=null;S.person=null;S.form=null;S.ctx=null;S.handover=null;S.transit=null;S.transitUid=null;S.myCash=null;S.sal=null;S.rev=null;S.revSal=null;S.ctl=null;S.salTab=null;S.salPay=null;S.salPayKey=null;S.salPayErr=null;S.salPayLoad=false;S.ccVal=null;S.ccValRange=null;S.ccValLoad=false;S.ccValErr=null;S.ccValUid=null;S.revBranch=null;S.cc=null;S.mySal=null;S.work=null;S.wkAdm=null;S.wkHist=false;S.wkHistData=null;S.pay=null;S.day=null;S.loginScreen='start';S.loginStep='number';S.loginNumber='';S.loginPin='';S.loginShared=false;HOME_WHO.key='';HOME_WHO.loading=false;HOME_WHO.rows=null;HOME_WHO.error=null;LS.del('ev_token');LS.del('ev_person');S.view='login';render();loadLoginList().then(()=>{if(S.view==='login')render()})}
+function logout(){if(S.yday)saveDraftNow();clearYesterdayReport();if(S.token)rpc('ev_logout',{p_token:S.token}).catch(()=>{});S.sch=null;apptReset();S.token=null;S.person=null;S.form=null;S.ctx=null;S.handover=null;S.transit=null;S.transitUid=null;S.myCash=null;S.sal=null;S.rev=null;S.revSal=null;S.ctl=null;S.salTab=null;S.salPay=null;S.salPayKey=null;S.salPayErr=null;S.salPayLoad=false;S.ccVal=null;S.ccValRange=null;S.ccValLoad=false;S.ccValErr=null;S.ccValUid=null;S.revBranch=null;S.cc=null;S.mySal=null;S.work=null;S.wkAdm=null;S.wkHist=false;S.wkHistData=null;S.pay=null;S.day=null;S.loginScreen='start';S.loginStep='number';S.loginNumber='';S.loginPin='';S.loginShared=false;HOME_WHO.key='';HOME_WHO.loading=false;HOME_WHO.rows=null;HOME_WHO.error=null;LS.del('ev_token');LS.del('ev_person');S.view='login';render();loadLoginList().then(()=>{if(S.view==='login')render()})}
 
 /* ====== Приёмка переходящей кассы (v1.86: одно начало смены без повторного ввода) ====== */
 const handoverCacheKey=(branch,date)=>'ev_handover_ctx:'+branch+':'+date;
@@ -33,7 +33,7 @@ function handoverPending(branch,date){return S.handoverQueue.find(x=>x.branch===
 function handoverHere(){return S.handover&&S.handover.branch===S.branch&&S.handover.date===S.date?S.handover:null}
 function handoverGate(){
   const s=handoverHere(),h=s&&s.ctx;
-  return !!(!isHead()&&s&&(s.loading||(h&&h.ok&&h.mode!=='off'&&!h.current)));
+  return !!(!isHead()&&s&&(s.loading||(!S.yday&&h&&h.ok&&h.mode!=='off'&&!h.current)));
 }
 function handoverOpening(){
   const p=handoverPending(S.branch,S.date);
@@ -61,18 +61,18 @@ function syncOpeningFromHandover(){
   S.form.open=next;saveDraft();return true;
 }
 async function loadHandover(){
-  const branch=S.branch,date=S.date;
+  const branch=S.branch,date=S.date,token=S.token,form=S.form;
   S.handover={branch,date,loading:true,ctx:null,actual:'',error:null,offline:false};
   if(S.view==='form')render();
   let h=null;
   try{
-    h=await rpc('ev_cash_handover_context',{p_token:S.token,p_branch:branch,p_date:date},8000);
+    h=await rpc('ev_cash_handover_context',{p_token:token,p_branch:branch,p_date:date},8000);
     // Cash state stays in memory only.
   }catch(e){
     if(!e.net){h={ok:false,error:'server'};}
     else{h=null;}
   }
-  if(S.branch!==branch||S.date!==date||S.view!=='form')return;
+  if(S.token!==token||S.form!==form||S.branch!==branch||S.date!==date||S.view!=='form')return;
   if(!h){S.handover={branch,date,loading:false,ctx:null,actual:'',error:'Нет связи: ожидаемая сумма не подтверждена сервером.',offline:true};}
   else if(!h.ok){S.handover={branch,date,loading:false,ctx:null,actual:'',error:h.error==='forbidden'?null:'Контроль приёмки временно недоступен.',offline:false};}
   else S.handover={branch,date,loading:false,ctx:h,actual:'',error:null,offline:!!h.cached};
@@ -100,7 +100,7 @@ async function flushHandover(auto){
     }
   }finally{
     handoverFlushing=false;saveHandoverQueue();
-    if(S.view==='form'){if(changed)await openBranch(S.branch);else{syncOpeningFromHandover();render();}}
+    if(S.view==='form'){if(changed&&!S.yday)await openBranch(S.branch);else{syncOpeningFromHandover();render();}}
   }
 }
 function kickHandover(){S.handoverQueue.forEach(x=>{if(x.status==='offline')x.status='new'});flushHandover()}
@@ -132,34 +132,43 @@ function handoverCorrectGo(eventId){
    Меню → «Заменить администратора» с подтверждением (opts.asAdmin). */
 async function openBranch(id,opts){
   closeOv();
-  const asAdmin=!!(opts&&opts.asAdmin),headView=isHead()&&!asAdmin,yday=!isHead()&&!!(opts&&opts.yesterday);
+  const asAdmin=!!opts?.asAdmin,headView=isHead()&&!asAdmin;
+  const yesterday=opts?.yesterday||null,token=S.token,priorView=S.view;
+  if(yesterday&&(!canReport()||isHead()||yesterday!==addDays(omskToday(),-1))){toast('Эта дата уже недоступна для сдачи за вчера. Черновик сохранён.');return}
+  if(yesterday&&S.busy)return;
+  if(S.yday)saveDraftNow();
   S.reportVmDecisions='';
-  if(yday&&S.queue.some(x=>x.date===omskToday())){toast('Сначала дождитесь отправки сегодняшнего отчёта (вверху «ждёт»), потом откройте вчерашний.',7000);return} /* 2.0.42: смена филиала в сессии не должна задеть неотправленный сегодняшний */
-  S.roHead=false;S.headFix=false;S.nosub=false;S.nosubInfo=null;S.subAdmin=asAdmin;S.yday=false;
-  if(!isHead()){S.date=omskToday();S.dateManual=false;}
-  S.branch=id;S.busy=true;render();
-  let ctx=null;S.ctxOffline=false;
+  if(yesterday&&S.queue.some(x=>x.date===omskToday())){toast('Сначала дождитесь отправки сегодняшнего отчёта (вверху «ждёт»), потом откройте вчерашний.',7000);return}
+  S.busy=true;render();
+  let date=yesterday||(isHead()?S.date:omskToday()),ctx=null,offline=false;
   try{
-    const selection=await rpc('ev_select_branch',{p_token:S.token,p_branch:id});if(!selection.ok){toast(selection.error==='session'?'Сессия закончилась. Возможно, выполнен вход с другого устройства.':'Нет доступа к филиалу');S.busy=false;render();return;}
-    if(!isHead())S.date=yday?addDays(selection.date,-1):selection.date; /* 2.0.42: вчерашний отчёт — сервер сам проверит право (S-92) */
-    S.yday=yday;
+    const selection=await rpc('ev_select_branch',{p_token:token,p_branch:id});
+    if(S.token!==token)return;
+    if(!selection.ok){toast(selection.error==='session'?'Сессия закончилась. Возможно, выполнен вход с другого устройства.':'Нет доступа к филиалу');S.busy=false;render();return;}
+    if(yesterday&&yesterday!==addDays(selection.date,-1)){toast('Доступная дата изменилась. Откройте вчерашнюю смену снова.');S.busy=false;render();return}
+    if(!isHead()&&!yesterday)date=selection.date;
     const t0=Date.now();
-    try{ctx=await rpc('ev_context',{p_token:S.token,p_branch:id,p_date:S.date},8000)}
-    catch(e1){if(!e1.net||Date.now()-t0>3000)throw e1;ctx=await rpc('ev_context',{p_token:S.token,p_branch:id,p_date:S.date},6000)} // быстрый сбой сети — одна повторная попытка; зависание не удваиваем
+    try{ctx=await rpc('ev_context',{p_token:token,p_branch:id,p_date:date},8000)}
+    catch(e1){if(!e1.net||Date.now()-t0>3000||S.token!==token)throw e1;ctx=await rpc('ev_context',{p_token:token,p_branch:id,p_date:date},6000)}
+    if(S.token!==token)return;
     if(!ctx.ok){
       if(ctx.error==='session'){S.busy=false;S.token=null;LS.del('ev_token');S.view='login';toast('Сессия закончилась. Войдите заново.');render();return}
-      if(yday){toast(ctx.error==='forbidden'?'Отчёт за вчера по этому филиалу вам сдать нельзя: вчера вы не работали здесь по графику.':'Ошибка: '+ctx.error,7000);S.yday=false;S.date=omskToday();S.busy=false;render();return}
+      if(yesterday){toast(ctx.error==='forbidden'?'Эта вчерашняя смена недоступна для вашей учётной записи.':'Ошибка: '+ctx.error,7000);S.busy=false;render();return}
       toast('Ошибка: '+ctx.error);S.busy=false;render();return;
     }
-    {const keep=Object.assign({},ctx);keep.prev=null;keep.current=null;LS.set('ev_ctx:'+id,keep)} // в запас — только списки; остаток и сданный отчёт не храним
+    if(!yesterday){const keep=Object.assign({},ctx);keep.prev=null;keep.current=null;LS.set('ev_ctx:'+id,keep)}
   }catch(e){
+    if(S.token!==token)return;
     if(!e.net){toast('Ошибка сервера ('+e.http+')');S.busy=false;render();return}
-    if(yday){toast('Нет связи. Отчёт за вчера можно открыть только при связи с сервером.',7000);S.yday=false;S.date=omskToday();S.busy=false;render();return}
+    if(yesterday){toast('Для открытия вчерашнего отчёта нужна связь с сервером. Черновик остаётся на устройстве.',7000);S.busy=false;render();return}
     ctx=LS.get('ev_ctx:'+id);
     if(!ctx){toast('Нет связи, и для этого филиала нет сохранённого списка. Подключитесь к интернету.',7000);S.busy=false;render();return}
-    S.ctxOffline=true;
+    offline=true;
     ctx.current=null;ctx.prev=null; // сданные версии и вчерашний остаток без связи неизвестны — не подставляем чужое/старое
   }
+  if(yesterday&&(S.view!==priorView||yesterday!==addDays(omskToday(),-1))){S.busy=false;render();return}
+  S.roHead=false;S.headFix=false;S.nosub=false;S.nosubInfo=null;S.subAdmin=asAdmin;
+  S.branch=id;S.date=date;S.dateManual=!!yesterday||(isHead()&&S.dateManual);S.yday=!!yesterday;S.ydayDate=yesterday;S.ctxOffline=offline;
   S.ctx=ctx;
   if(headView&&(S.ctxOffline||!ctx.current)){
     /* не сдан (или нет связи): карточка без формы; кто на смене — из графика */

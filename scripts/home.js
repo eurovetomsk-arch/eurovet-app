@@ -41,17 +41,19 @@ async function loadHomeWho(){
 /* 2.0.42 (S-92, слово Михаила 12.12): администратор, работавший вчера, сам сдаёт или исправляет вчерашний отчёт с любого устройства.
    Сервер решает, кому можно (график вчера или приём кассы вчера) — ev_report_yesterday. Функции нет (сервер ещё не обновлён) — карточки нет. */
 const YREP={key:'',loading:false,date:null,rows:null};
+const yrepKey=()=>String(S.token||'')+'|'+omskToday();
+const yrepAvailable=()=>!!(S.token&&canReport()&&!isHead()&&YREP.key===yrepKey()&&YREP.date===addDays(omskToday(),-1));
 async function loadYesterday(){
-  const key=String(S.token||'')+'|'+omskToday();
-  if(!S.token||isHead()||YREP.loading||YREP.key===key)return;
+  const key=yrepKey();
+  if(!S.token||!canReport()||isHead()||YREP.loading||YREP.key===key)return;
   YREP.key=key;YREP.loading=true;YREP.rows=null;YREP.date=null;
   try{const r=await rpc('ev_report_yesterday',{p_token:S.token},8000);
-    if(r&&r.ok&&Array.isArray(r.branches)&&r.date===addDays(omskToday(),-1)){YREP.date=r.date;YREP.rows=r.branches}}
+    if(key===yrepKey()&&r?.ok&&Array.isArray(r.branches)&&r.date===addDays(omskToday(),-1)){YREP.date=r.date;YREP.rows=r.branches}}
   catch(e){if(e.net)YREP.key=''} /* нет связи — спросим при следующем открытии главной */
   YREP.loading=false;homePaint();
 }
 function yrepHtml(){
-  if(isHead()||!YREP.rows||!YREP.rows.length||YREP.date!==addDays(omskToday(),-1))return '';
+  if(!yrepAvailable()||!YREP.rows?.length)return '';
   return YREP.rows.map(b=>{
     const t=esc(b.title||homeBranchTitle(b.id)),d=esc(ruDate(YREP.date));
     if(b.submitted===true)return '<div class="card quiet" id="yrep-'+esc(b.id)+'"><p class="hint" style="margin:0 0 6px">Вчера ('+d+') вы работали: '+t+'. Отчёт сдан.</p><button class="btn sec small" data-act="yrep" data-id="'+esc(b.id)+'">Исправить отчёт за '+d+'</button></div>';
