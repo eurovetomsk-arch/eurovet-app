@@ -47,7 +47,7 @@ async function loadYesterday(){
   const key=yrepKey();
   if(!S.token||!canReport()||isHead()||YREP.loading||YREP.key===key)return;
   YREP.key=key;YREP.loading=true;YREP.rows=null;YREP.date=null;
-  try{const r=await rpc('ev_report_yesterday',{p_token:S.token},8000);
+  try{const r=await rpc('ev_report_yesterday',{p_token:S.token,p_client_contract:1},8000);
     if(key===yrepKey()&&r?.ok&&Array.isArray(r.branches)&&r.date===addDays(omskToday(),-1)){YREP.date=r.date;YREP.rows=r.branches}}
   catch(e){if(e.net)YREP.key=''} /* нет связи — спросим при следующем открытии главной */
   YREP.loading=false;homePaint();
