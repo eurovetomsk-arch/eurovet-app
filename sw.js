@@ -8,7 +8,7 @@
 /* Отдельный кэш на выпуск не даёт offline fallback смешать HTML и скрипты
    разных версий. */
 const V='ev2-shell-59';
-const BUILD='2.0.43';
+const BUILD='2.0.44';
 const SHELL=[
  "./",
  "index.html",

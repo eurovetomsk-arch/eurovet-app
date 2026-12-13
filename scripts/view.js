@@ -831,6 +831,8 @@ document.addEventListener('click',async e=>{
     case'staffaddgo':staffAddGo();break;
     case'staffrole':staffRoleForm(d.id);break;
     case'staffrolego':staffRoleGo();break;
+    case'staffcard':staffCard(d.id);break;
+    case'scsave':staffCardSave(d.k,d);break;
     case'staffout':staffOutForm(d.id);break;
     case'staffoutgo':staffOutGo();break;
     case'staffcopy':{const m=S.staffMsg||'';(navigator.clipboard?navigator.clipboard.writeText(m):Promise.reject()).then(()=>toast('Текст скопирован')).catch(()=>toast('Выделите текст и скопируйте'));break}

@@ -287,6 +287,9 @@ function wkDetails(d){
 const PART_NAME={admin:'Администратор',assistant:'Ассистент',callcenter:'Колл-центр',doctor:'Врач (проценты)',fixed:'Оклад',surcharge:'Доплата за продажи',extra:'Доплаты и вычеты',outsource:'Аутсорс: описания снимков'};
 const PAY_PART=PART_NAME;
 const PAY_START='2026-10-16'; /* учёт зарплат врачей в приложении с 16.10.2026, раньше считалось вручную */
+/* S-93: испытательный срок — доплата до оклада. Все цифры от сервера (fixed_info), клиент не считает. */
+const fixMax=fi=>!!(fi&&fi.mode==='max');
+const fixInfoLine=fi=>fixMax(fi)?'оклад '+money(Number(fi.oklad||0))+', процент '+money(Number(fi.pct||0))+' → доплата '+money(Number(fi.topup||0))+(fi.provisional?' · предварительно: не все файлы процентов загружены':''):'';
 const WK_PARTS=[['admin',PART_NAME.admin],['assistant',PART_NAME.assistant],['callcenter',PART_NAME.callcenter],['percent',PART_NAME.doctor],['fixed',PART_NAME.fixed],['surcharge',PART_NAME.surcharge],['adj',PART_NAME.extra]];
 async function loadHist(){
   S.wkHistData=null;S.wkHistErr=null;
@@ -359,7 +362,8 @@ function workHtml(){
       (time?' · '+esc(time):'')+'</span><b>'+label+'</b></div>';
   }).join('')+'</div>';
   const docShow=!!(r.doctor&&(Number(r.val_total)||ps2.some(x=>x.source==='vetmanager')));
-  const present=WK_PARTS.filter(p=>Number(sm[p[0]])||(p[0]==='percent'&&docShow)||(p[0]==='adj'&&(r.adj||[]).length));
+  const wkParts=fixMax(r.fixed_info)?WK_PARTS.map(p=>p[0]==='fixed'?['fixed','Доплата до оклада']:p):WK_PARTS;
+  const present=wkParts.filter(p=>Number(sm[p[0]])||(p[0]==='percent'&&docShow)||(p[0]==='adj'&&(r.adj||[]).length));
   let tab=S.wkTab||'all';if(tab!=='all'&&!present.some(p=>p[0]===tab))tab='all';
   const show=k=>tab==='all'||tab===k;
   /* общий итог на одном экране + переключатель частей */
@@ -369,6 +373,7 @@ function workHtml(){
   }else if(present.length===1)h+='<p class="hint" style="margin:4px 0 0">'+present[0][1]+'</p>';
   h+='</div>';
   if(r.provisional&&docShow&&show('percent'))h+='<div class="chk warn"><i>!</i><div>Период не закрыт или отчёты администраторов за последние дни ещё не внесены. Сумма изменится.</div></div>';
+  if(fixMax(r.fixed_info))h+='<div class="card"><h3 style="margin-top:2px">Испытательный срок</h3><p style="margin:4px 0">Начисляется большее: оклад или проценты.</p><div class="srow sub"><span>'+esc(fixInfoLine(r.fixed_info))+'</span></div></div>';
   /* врач: вал и проценты */
   if(docShow&&show('percent')){
     h+='<div class="card"><h3 style="margin-top:2px">'+PART_NAME.doctor+' · вал за период</h3><div class="srow big"><span>Итого вал</span><b>'+money(Number(r.val_total))+'</b></div>';
@@ -383,8 +388,8 @@ function workHtml(){
     h+='<div class="card"><h3 style="margin-top:2px">Начисления по периодам</h3>';
     if(!pshow.length)h+='<p class="hint">Начисление за период появится после расчёта зарплаты врачей.</p>';
     pshow.forEach(p=>{
-      h+='<div class="srow big"><span><b>'+ruDate(p.from)+' — '+ruDate(p.to)+'</b><br><small style="color:var(--mute)">'+(srcName[p.source]||srcName.vetmanager)+(p.closed?'':' · период не закрыт')+'</small></span><b>'+money(Number(p.amount))+'</b></div>'
-        +((p.parts||[]).length>1?(p.parts||[]).map(x=>'<div class="srow sub"><span>'+esc(String(x.branch).replace(/^ЕВРОВЕТ\s*/,''))+'</span><b>'+money(Number(x.amount))+'</b></div>').join(''):'')+wkDetails(p.details);
+      h+='<div class="srow big"><span><b>'+ruDate(p.from)+' — '+ruDate(p.to)+'</b><br><small style="color:var(--mute)">'+(p.source==='fixed'&&fixMax(p.fixed_info)?'Доплата до оклада':(srcName[p.source]||srcName.vetmanager))+(p.closed?'':' · период не закрыт')+'</small></span><b>'+money(Number(p.amount))+'</b></div>'
+        +(p.source==='fixed'&&fixMax(p.fixed_info)?'<div class="srow sub"><span>'+esc(fixInfoLine(p.fixed_info))+'</span></div>':'')+((p.parts||[]).length>1?(p.parts||[]).map(x=>'<div class="srow sub"><span>'+esc(String(x.branch).replace(/^ЕВРОВЕТ\s*/,''))+'</span><b>'+money(Number(x.amount))+'</b></div>').join(''):'')+wkDetails(p.details);
     });
     h+='<p class="hint" style="margin:6px 0 0">Возможны поправки до выплаты. Вопросы по расчёту — руководителю.</p></div>';
   }
@@ -638,7 +643,7 @@ function payHtml(){
       +'<div class="topay'+tcls+'"><span>'+tlab+'</span><b>'+money(tp)+'</b></div></div>'
       +(x.closed?'<div class="srow sub"><span>✓ Рассчитан, разница</span><b>'+sgn(Number(x.diff||0))+'</b></div>':'')
       +(Number(x.adv_debt)?'<div class="srow sub"><span>долг по авансу</span><b style="color:var(--red,#c0392b)">'+money(Number(x.adv_debt))+'</b></div>':'')
-      +(op?ks.map(k=>'<div class="srow sub"><span>· '+esc(PAY_PART[k]||k)+'</span><b>'+money(Number(x.parts[k]))+'</b></div>').join(''):(ks.length>1?'<small style="color:var(--mute)">нажмите на имя, чтобы раскрыть состав</small>':''))
+      +(op?ks.map(k=>'<div class="srow sub"><span>· '+esc(k==='fixed'&&fixMax(x.fixed_info)?'Доплата до оклада':(PAY_PART[k]||k))+'</span><b>'+money(Number(x.parts[k]))+'</b></div>').join(''):(ks.length>1?'<small style="color:var(--mute)">нажмите на имя, чтобы раскрыть состав</small>':''))
       +'<div class="chips" style="margin-top:8px">'+(canClose&&!x.closed&&!x._doctorMissing?'<button class="btn small" data-act="payclose1" data-id="'+x.id+'">Рассчитан</button>':'')
       +'<button class="btn small sec" data-act="paycard" data-id="'+x.id+'">История и выплаты</button></div></div>';
   });
@@ -712,8 +717,10 @@ function pplCard(x){
       ex.forEach(i=>{h+='<div class="srow"><span>Постоянная доплата<br><small style="color:var(--mute)">'+esc(i.label||'')+' · '+ruDate(i.date)+'</small></span><b>'+money(N(i.amount))+'</b></div>'});
       const rest=Math.round((N(parts.extra)-exSum)*100)/100;
       if(Math.abs(rest)>=0.5)h+='<div class="srow"><span>Разовые доплаты и вычеты</span><b>'+sgn(rest)+'</b></div>';
-    }else h+='<div class="srow"><span>'+esc(PPL_PART[k]||k)+'</span><b>'+(k==='extra'?sgn(N(parts[k])):money(N(parts[k])))+'</b></div>';
+    }else if(k==='fixed'&&fixMax(x.fixed_info))h+='<div class="srow"><span>Доплата до оклада<br><small style="color:var(--mute)">'+esc(fixInfoLine(x.fixed_info))+'</small></span><b>'+money(N(parts.fixed))+'</b></div>';
+    else h+='<div class="srow"><span>'+esc(PPL_PART[k]||k)+'</span><b>'+(k==='extra'?sgn(N(parts[k])):money(N(parts[k])))+'</b></div>';
   });
+  if(!why&&fixMax(x.fixed_info)&&!N(parts.fixed))h+='<div class="srow sub"><span>Испытательный срок: '+esc(fixInfoLine(x.fixed_info))+'</span></div>';
   if(!PPL_ORDER.some(k=>N(parts[k])))h+='<p class="hint">Начислений за период нет.</p>';
   if(S.pplEx===null&&N(parts.extra))h+='<p class="hint">Загружаю причины доплат…</p>';
   h+='<p class="hint" style="margin:6px 0 0">Те же суммы видит сам сотрудник в «Моих начислениях». Доплата за продажи подписана без чужого имени.</p></div>';
@@ -751,7 +758,8 @@ function pplWhyRows(x){
   if(c){h+='<h4 style="margin:10px 0 4px">Колл-центр</h4>'+row('Смены '+c.shifts+' × '+money(N(c.shift_rate)),money(N(c.shift_pay)))+row('Доля фонда от вала клиник',money(N(c.pct_pay)))+adjRows(c.adj_items)}
   if(N(parts.doctor))h+=row('Проценты Vetmanager',money(N(parts.doctor)));
   if(N(parts.surcharge))h+=row('Доплата за продажи (Vetmanager)',money(N(parts.surcharge)));
-  if(N(parts.fixed))h+=row('Оклад',money(N(parts.fixed)));
+  if(fixMax(x.fixed_info))h+=row('Доплата до оклада',money(N(parts.fixed)))+row(esc(fixInfoLine(x.fixed_info)),'',true);
+  else if(N(parts.fixed))h+=row('Оклад',money(N(parts.fixed)));
   if(N(parts.outsource))h+=row('Аутсорс: описания снимков',money(N(parts.outsource)));
   if(N(parts.extra)){const ex=(sal.extra||[]).find(z=>String(z.id)===id);const rec=(S.pplEx||[]).filter(i=>String(i.person)===id);
     h+='<h4 style="margin:10px 0 4px">Доплаты и вычеты</h4>'+rec.map(i=>row('Постоянная доплата · '+esc(i.label||''),money(N(i.amount)),true)).join('')+(ex?adjRows(ex.adj_items):'')+row('Итого доплаты и вычеты',sgn(N(parts.extra)))}
@@ -1964,7 +1972,7 @@ async function showStaff(){
   const m=new Map();(r.people||[]).forEach(p=>{const k=String(p.id);if(!m.has(k))m.set(k,{id:p.id,name:p.name,roles:[]});if(p.role&&!m.get(k).roles.includes(p.role))m.get(k).roles.push(p.role)});
   S.staffList=[...m.values()].filter(x=>!x.roles.includes('head')).sort((a,b)=>String(a.name).localeCompare(String(b.name),'ru'));
   overlay('<h2>Сотрудники</h2><button class="btn" data-act="staffadd">+ Добавить сотрудника</button>'
-    +'<div style="margin-top:10px">'+S.staffList.map(x=>'<div class="srow" style="align-items:center"><span><b>'+esc(x.name)+'</b><br><small style="color:var(--mute)">'+x.roles.filter(q=>q!=='head').map(q=>esc(STAFF_RN[q]||q)).join(' + ')+'</small></span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn sec small" data-act="staffrole" data-id="'+x.id+'">Должность</button><button class="btn sec small" data-act="staffout" data-id="'+x.id+'" style="color:var(--bad)">Уволить</button></span></div>').join('')+'</div>'
+    +'<div style="margin-top:10px">'+S.staffList.map(x=>'<div class="srow" style="align-items:center"><span><b>'+esc(x.name)+'</b><br><small style="color:var(--mute)">'+x.roles.filter(q=>q!=='head').map(q=>esc(STAFF_RN[q]||q)).join(' + ')+'</small></span><span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><button class="btn sec small" data-act="staffcard" data-id="'+x.id+'">Карточка</button><button class="btn sec small" data-act="staffrole" data-id="'+x.id+'">Должность</button><button class="btn sec small" data-act="staffout" data-id="'+x.id+'" style="color:var(--bad)">Уволить</button></span></div>').join('')+'</div>'
     +'<p class="hint">Ничего не удаляется: смены, отчёты и выплаты остаются в истории.</p><button class="btn sec" data-act="ovclose">Закрыть</button>');
 }
 const staffSel=(id,opts,val)=>'<select id="'+id+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(o[0]===val?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select>';
@@ -1992,7 +2000,7 @@ async function staffAddGo(){
   S.staffMsg=msg;
   overlay('<h2>Сотрудник добавлен</h2><div class="srow"><span>Личный номер</span><b>'+esc(r.employee_number)+'</b></div><div class="srow"><span>Стартовый PIN</span><b>'+esc(r.pin)+'</b></div>'
     +'<p class="hint">PIN показывается один раз. Отправьте сотруднику текст ниже.</p><textarea rows="6" readonly style="width:100%">'+esc(msg)+'</textarea>'
-    +'<button class="btn" data-act="staffcopy">Скопировать текст</button><button class="btn sec" style="margin-top:8px" data-act="staffopen">К списку</button>');
+    +'<button class="btn" data-act="staffcopy">Скопировать текст</button>'+(r.person_id?'<button class="btn sec" style="margin-top:8px" data-act="staffcard" data-id="'+esc(r.person_id)+'">Заполнить карточку: оклад, Vetmanager, день рождения</button>':'')+'<button class="btn sec" style="margin-top:8px" data-act="staffopen">К списку</button>');
 }
 function staffRoleForm(id){
   const x=(S.staffList||[]).find(q=>String(q.id)===String(id));if(!x)return;S.staffCur=x;
@@ -2034,3 +2042,87 @@ async function staffOutGo(){
   if(!r)return;if(!r.ok){toast(staffErr(r.error),7000);return}
   toast(S.staffCur.name+' — уволен(а), доступ закрыт',6000);showStaff();
 }
+
+/* ====== 2.0.44 S-93: карточка сотрудника (руководитель). Сервер: ev_staff_card_get / ev_staff_card_save, контракт 1. Суммы и проверки — только на сервере. ====== */
+const SC_ERR={session:'Сессия закончилась, войдите заново',forbidden:'Нет доступа',person:'Сотрудник не найден',input:'Проверьте поля',uid_conflict:'Данные изменились, откройте карточку заново',role:'Должность не найдена',date:'Дата раньше допустимой (не больше 31 дня назад)',role_overlap:'Даты пересекаются с другой должностью',vm_duplicate:'Эта учётка Vetmanager уже у другого сотрудника',fixed_overlap:'Даты пересекаются с другим окладом',fixed_missing:'Такой оклад не найден',period_closed:'Период уже выдан или оплачен, менять нельзя',unavailable:'Сервер занят, попробуйте через минуту'};
+const SC_GENDER=[['female','Женский'],['male','Мужской'],['neutral','Не указывать']];
+const SC_MONTHS=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const scModeName=m=>m==='max'?'испытательный срок: большее из оклада и процентов':'оклад вдобавок к процентам';
+async function staffCard(id){
+  S.sc={id:String(id),uid:{}};
+  overlay('<h2>Карточка сотрудника</h2><p class="hint">Загружаю…</p>');
+  let r=null;
+  try{r=await rpc('ev_staff_card_get',{p_token:S.token,p_person:Number(id)},20000)}catch(e){overlay('<h2>Карточка сотрудника</h2><p>'+(e.net?'Нет связи.':'Ошибка сервера.')+'</p><button class="btn sec" data-act="staffcard" data-id="'+esc(id)+'">Повторить</button><button class="btn sec" style="margin-top:8px" data-act="staffopen">К списку</button>');return}
+  if(!r||!r.ok){overlay('<h2>Карточка сотрудника</h2><p>'+esc(SC_ERR[r&&r.error]||'Не удалось открыть карточку')+'</p><button class="btn sec" data-act="staffopen">К списку</button>');return}
+  if(Number(r.contract)!==1){overlay('<h2>Карточка сотрудника</h2><p>Сервер обновился. Обновите приложение.</p><button class="btn sec" data-act="staffopen">К списку</button>');return}
+  S.sc.card=r;staffCardPaint();
+}
+function staffCardPaint(){
+  const c=S.sc&&S.sc.card;if(!c)return;const today=c.today||omskToday(),minD=c.min_role_start||today;
+  let h='<h2>Карточка сотрудника</h2><p><b>'+esc(c.person&&c.person.name||'')+'</b></p>';
+  /* 1. Начало работы */
+  const roles=c.roles||[];
+  h+='<div class="card"><h3 style="margin-top:2px">Начало работы</h3>';
+  if(!roles.length)h+='<p class="hint">Действующих должностей нет.</p>';
+  roles.forEach(x=>{h+='<label class="f"><span>'+esc(STAFF_RN[x.role]||x.role)+' — работает с</span><input id="sc_rs_'+esc(x.id)+'" type="date" min="'+esc(minD)+'" value="'+esc(x.valid_from||'')+'"></label><button class="btn sec small" data-act="scsave" data-k="role" data-id="'+esc(x.id)+'">Сохранить дату</button>'});
+  h+='<p class="hint">Можно поставить дату до 31 дня назад. Должность и доступ не меняются.</p></div>';
+  /* 2. Vetmanager */
+  const vm=c.vetmanager,users=c.vm_users||[];
+  h+='<div class="card"><h3 style="margin-top:2px">Учётка Vetmanager</h3>'
+    +'<p>'+(vm?'Сейчас: <b>№'+esc(vm.id)+(vm.name?' · '+esc(vm.name):'')+'</b>'+(vm.found===false&&users.length?' <small style="color:var(--bad)">нет в справочнике, проверьте номер</small>':''):'Не привязана. Без неё выручка врача не попадает в аналитику и сверку.')+'</p>';
+  if(users.length)h+='<label class="f"><span>Выбрать из Vetmanager</span><select id="sc_vm_sel"><option value="">— выберите —</option>'+users.map(u=>'<option value="'+esc(u.id)+'"'+(vm&&String(vm.id)===String(u.id)?' selected':'')+(u.linked&&!(vm&&String(vm.id)===String(u.id))?' disabled':'')+'>'+esc(u.name)+' · №'+esc(u.id)+(u.active?'':' (неактивна)')+(u.linked&&!(vm&&String(vm.id)===String(u.id))?' — занята':'')+'</option>').join('')+'</select></label>';
+  h+='<label class="f"><span>'+(users.length?'Или номер вручную':'Номер пользователя в Vetmanager')+'</span><input id="sc_vm_id" inputmode="numeric" maxlength="9" placeholder="например, 158"></label>'
+    +(users.length?'':'<p class="hint">Справочник Vetmanager пока не загружен. Номер проверит руководитель в Vetmanager.</p>')
+    +'<button class="btn sec small" data-act="scsave" data-k="vm">Сохранить учётку</button></div>';
+  /* 3. Оклад */
+  const fp=c.fixed_pay||[];
+  h+='<div class="card"><h3 style="margin-top:2px">Оклад</h3>';
+  if(!fp.length)h+='<p class="hint">Оклада нет — начисления только по процентам и сменам.</p>';
+  fp.forEach((x,i)=>{h+='<div class="srow"><span><b>'+money(Number(x.month_amount))+' в месяц</b><br><small style="color:var(--mute)">с '+ruDate(x.valid_from)+(x.valid_to?' по '+ruDate(x.valid_to):', без срока')+' · '+esc(scModeName(x.mode))+'</small></span></div>'
+    +'<label class="f"><span>Закончить оклад (последний день; чтобы отменить ещё не начавшийся — день перед «с»)</span><input id="sc_fc_'+i+'" type="date" value="'+esc(x.valid_to||'')+'"></label><button class="btn sec small" data-act="scsave" data-k="fclose" data-i="'+i+'">Сохранить срок</button>'});
+  const pv=c.preview||[];
+  if(pv.length)h+='<h4 style="margin:10px 0 4px">Расчёт сервера по половинам месяца</h4>'+pv.map(p=>'<div class="srow sub"><span>'+ruDate(p.from).slice(0,5)+'–'+ruDate(p.to)+(p.provisional?' · предварительно':'')+'<br><small style="color:var(--mute)">оклад '+money(Number(p.oklad||0))+', процент '+money(Number(p.pct||0))+'</small></span><b>доплата '+money(Number(p.topup||0))+'</b></div>').join('');
+  h+='<h4 style="margin:12px 0 4px">Новый оклад</h4>'
+    +'<label class="f"><span>Сумма в месяц, ₽</span><input id="sc_fa" inputmode="numeric" maxlength="7" placeholder="60000"></label>'
+    +'<label class="f"><span>С</span><input id="sc_ff" type="date" value="'+esc(today)+'"></label>'
+    +'<label class="f"><span>По (последний день, пусто — без срока)</span><input id="sc_ft" type="date"></label>'
+    +'<label class="f"><span>Как считать</span>'+staffSel('sc_fm',[['max','Испытательный срок: большее из оклада и процентов'],['add','Оклад вдобавок к процентам']],'max')+'</label>'
+    +'<button class="btn sec small" data-act="scsave" data-k="fadd">Добавить оклад</button>'
+    +'<p class="hint">За половину месяца сервер начисляет оклад по дням. В режиме испытательного срока — доплату до оклада, если проценты меньше.</p></div>';
+  /* 4. День рождения */
+  const b=c.birthday;
+  h+='<div class="card"><h3 style="margin-top:2px">День рождения</h3>'+(b?'<p>Сейчас: <b>'+Number(b.day)+' '+SC_MONTHS[Number(b.month)-1]+'</b></p>':'<p class="hint">Не указан.</p>')
+    +'<div style="display:flex;gap:8px"><label class="f" style="flex:1"><span>День</span><input id="sc_bd" inputmode="numeric" maxlength="2" value="'+(b?Number(b.day):'')+'"></label>'
+    +'<label class="f" style="flex:2"><span>Месяц</span>'+staffSel('sc_bm',SC_MONTHS.map((m,i)=>[String(i+1),m]),b?String(Number(b.month)):'1')+'</label></div>'
+    +'<label class="f"><span>Поздравление</span>'+staffSel('sc_bg',SC_GENDER,b?b.gender:'female')+'</label>'
+    +'<button class="btn sec small" data-act="scsave" data-k="bd">Сохранить день рождения</button><p class="hint">Год не храним.</p></div>';
+  /* 5. График */
+  const sn=c.schedule_names||[];
+  h+='<div class="card"><h3 style="margin-top:2px">Имя в графике</h3>'+(sn.length?sn.map(x=>'<div class="srow sub"><span>'+esc(x.name)+'</span><small>'+esc(x.kind||'')+'</small></div>').join(''):'<p class="hint">Пока нет. Сопоставится при загрузке графика: «Ручная загрузка» → графики.</p>')+'</div>';
+  h+='<button class="btn sec" data-act="staffopen">К списку</button>';
+  overlay(h);
+}
+async function staffCardSave(k,d){
+  const c=S.sc&&S.sc.card;if(!c||S.staffBusy)return;const v=id=>(($('#'+id)||{}).value||'').trim();let pl=null;
+  if(k==='role'){const dt=v('sc_rs_'+d.id);if(!dt){fieldError('#sc_rs_'+d.id,'Укажите дату.');return}pl={role_start:{role_id:Number(d.id),valid_from:dt}}}
+  else if(k==='vm'){const raw=v('sc_vm_id')||v('sc_vm_sel');if(!/^[1-9][0-9]{0,8}$/.test(raw)){fieldError(users0()?'#sc_vm_sel':'#sc_vm_id','Выберите учётку или впишите номер.');return}pl={vm_user_id:Number(raw)}}
+  else if(k==='fadd'){const a=v('sc_fa').replace(/\s/g,''),f=v('sc_ff'),t=v('sc_ft');
+    if(!/^[1-9][0-9]{0,6}$/.test(a)){fieldError('#sc_fa','Впишите сумму в рублях, целым числом.');return}
+    if(!f){fieldError('#sc_ff','Укажите дату начала.');return}
+    if(t&&t<f){fieldError('#sc_ft','Конец раньше начала.');return}
+    pl={fixed_pay:{op:'add',month_amount:Number(a),valid_from:f,valid_to:t||null,mode:v('sc_fm')==='add'?'add':'max'}}}
+  else if(k==='fclose'){const x=(c.fixed_pay||[])[Number(d.i)];if(!x)return;const t=v('sc_fc_'+d.i);if(!t){fieldError('#sc_fc_'+d.i,'Укажите последний день.');return}
+    pl={fixed_pay:{op:'close',valid_from:x.valid_from,valid_to:t}}}
+  else if(k==='bd'){const dd=Number(v('sc_bd')),mm=Number(v('sc_bm'));if(!(dd>=1&&dd<=31)){fieldError('#sc_bd','День от 1 до 31.');return}pl={birthday:{day:dd,month:mm,gender:v('sc_bg')||'female'}}}
+  if(!pl)return;
+  const sig=k+'|'+JSON.stringify(pl);if(!S.sc.uid[sig])S.sc.uid[sig]=uid();
+  S.staffBusy=true;let r=null;
+  try{r=await rpc('ev_staff_card_save',{p_token:S.token,p_person:Number(S.sc.id),p_payload:pl,p_uid:S.sc.uid[sig]},20000)}catch(e){toast(e.net?'Нет связи. Нажмите ещё раз — повтор не задвоит запись':'Ошибка сервера',7000)}
+  finally{S.staffBusy=false}
+  if(!r)return;
+  delete S.sc.uid[sig]; /* ответ сервера получен: следующая попытка — новая операция */
+  if(!r.ok){toast(SC_ERR[r.error]||('Не удалось: '+(r.error||'ошибка')),8000);if(r.error==='uid_conflict'||r.error==='period_closed')staffCard(S.sc.id);return}
+  toast((r.warnings||[]).includes('vm_user_unverified')?'Сохранено. Номера нет в справочнике Vetmanager — проверьте его.':'Сохранено',7000);
+  staffCard(S.sc.id);
+}
+function users0(){return !!(S.sc&&S.sc.card&&(S.sc.card.vm_users||[]).length)}
