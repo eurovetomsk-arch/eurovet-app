@@ -169,7 +169,7 @@ function transitGiveForm(){
     overlay('<h2>Инкассация уже записана</h2><p>Передано <b>'+money(Number(cur.amount))+'</b>'+(cur.recipient?' · '+esc(cur.recipient):'')+'.</p><p class="hint">Повторная запись не создаётся. Если сумма или получатель указаны неверно, исправьте запись с обязательной причиной.</p><button class="btn" data-act="transitfix">Исправить</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Закрыть</button>');
     return;
   }
-  S.transitUid=S.transitUid||uid();overlay('<h2>Отдал инкассацию</h2><p class="hint">Запишем факт передачи сейчас. В отчёте сумму введите отдельно.</p><label class="f"><span>Сумма, ₽</span><input id="tra" inputmode="decimal"></label><label class="f"><span>Кому</span><input id="trr" maxlength="80" value="Михаил"></label><button class="btn" data-act="transitgo" data-source="admin">Отдал</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Отмена</button>')
+  S.transitUid=S.transitUid||uid();overlay('<h2>Отдал инкассацию</h2><p class="hint">Запишем факт передачи сейчас. В отчёте сумма сама встанет в расходы «Инкассация МР».</p><label class="f"><span>Сумма, ₽</span><input id="tra" inputmode="decimal"></label><label class="f"><span>Кому</span><input id="trr" maxlength="80" value="Михаил"></label><button class="btn" data-act="transitgo" data-source="admin">Отдал</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Отмена</button>')
 }
 function transitFixForm(){
   const cur=activeAdminTransit();

@@ -458,6 +458,7 @@ function fillPickupInReport(){
     return;
   }
   if(S.ctx?.current&&!S.draftTs)return;
+  if(fillAdminHandoffInReport())return;
   const pickup=pickupInReport();
   if(!pickup.show||pickup.included)return;
   const rows=transitExpenses();
@@ -469,6 +470,21 @@ function fillPickupInReport(){
   if(blank.length)blank[0].amount=String(pickup.headAmount);
   else S.form.expenses.push({article:MR_EXPENSE,amount:String(pickup.headAmount),comment:'',method:'cash'});
   saveDraftNow();
+}
+/* 2.0.48: администратор записал «Отдал инкассацию», а Михаил не записывал «Забрал» — сумма сама встаёт в расходы «Инкассация МР».
+   Строку не трогаем, если сумма уже вписана; пустую строку «Инкассация МР» заполняем. Сданный отчёт без черновика не меняем. */
+function fillAdminHandoffInReport(){
+  const {adminAmount,headAmount}=transitAmounts();
+  if(!(adminAmount>0)||headAmount>0)return false;
+  if(S.view!=='form'||S.nosub||S.roHead||S.headFix||!canReport()||(isHead()&&!S.subAdmin))return true;
+  if(!S.ctx.articles.some(a=>a.title===MR_EXPENSE))return true;
+  const rows=transitExpenses();
+  if(rows.some(row=>String(row.amount??'').trim()!==''))return true;
+  if(rows.length>1)return true;
+  if(rows.length)Object.assign(rows[0],{amount:String(adminAmount),method:'cash'});
+  else S.form.expenses.push({article:MR_EXPENSE,amount:String(adminAmount),comment:'',method:'cash'});
+  saveDraftNow();
+  return true;
 }
 function updateTransitCheck(){
   const e=$('#transit-check');if(!e)return;
@@ -584,7 +600,7 @@ function viewForm(){
     h+='<div id="report-pickup" class="chk '+(pickup.included?'ok':'wait')+'"><i>'+(pickup.included?'✓':'…')+
       '</i><div><b>Михаил забрал '+money(pickup.headAmount)+' — Инкассация МР</b><br>'+
       '<small>'+(pickup.included?'Сумма указана в расходах отчёта.':'Сверьте с уже внесёнными расходами отчёта.')+'</small></div></div>';
-  }else if(!S.roHead&&!lockedPickup)h+='<p class="hint">Сумму в расходе введите сами.</p>';
+  }else if(!S.roHead&&!lockedPickup)h+='<p class="hint">'+(txActive?'Сумма передачи стоит в расходах как «Инкассация МР». Проверьте её.':'Сумму в расходе введите сами.')+'</p>';
   h+='<div id="transit-check" class="chk wait"></div>';
   h+=reportCashActivity();
   if(!S.roHead)h+='<button class="btn sec small" data-act="transitgive">'+(txActive?'Инкассация записана · Исправить':pickup.show?'Отдал другую инкассацию':'Отдал инкассацию')+'</button>';
