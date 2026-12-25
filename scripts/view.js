@@ -86,10 +86,12 @@ function render(){
   else if(S.view==='dose')html=doseHtml();
   else if(S.view==='an')html=analyticsHtml();
   else if(S.view==='card')html=cardHtml();
+  else if(S.view==='price')html=(typeof priceHtml==='function')?priceHtml():'';
   stableHtml(app,html,true);
+  if(S.view==='price'&&typeof pricePaint==='function')pricePaint();
   syncPayMoneyRulesTop();
   if(S.view==='form'){if(!S.nosub)updateChecks();roLock()}
-  if(S.person&&['branch','ctl','rev','sal','cc','work','pay','sched','prepare','vac','med','dose','an','card'].includes(S.view))barHtml=navHtml();
+  if(S.person&&['branch','ctl','rev','sal','cc','work','pay','sched','prepare','vac','med','dose','an','card','price'].includes(S.view)&&!(typeof PRICE!=='undefined'&&PRICE.offline))barHtml=navHtml();
   stableBottomBar(bar,barHtml);
   document.body.classList.toggle('has-bottom-bar',!!barHtml);
 }
@@ -820,7 +822,7 @@ document.addEventListener('click',async e=>{
     case'flush':if(S.queue.length&&S.queue.every(x=>x.status==='needs_reason'||x.status==='error')&&!S.handoverQueue.length){toast('Выберите действие у конкретной записи: причину, однократный повтор или удаление',5000);break}S.queue.forEach(x=>{if(x.status==='offline')x.status='new'});S.handoverQueue.forEach(x=>{if(x.status==='offline')x.status='new'});closeOv();kick(false);break;
     case'setReason':{const el=document.getElementById('rs-'+d.id),v=(el?.value||'').trim(),it=S.queue.find(x=>x.uid===d.id),mn=(it&&it.minLen)||3;if(v.length<mn){fieldError(el,mn>3?'Причина — не короче '+mn+' знаков':'Напишите причину');break}if(it){it.reason=v;it.status='new'}saveQueue();closeOv();await flush();break}
     case'doUpdate':reloadNew();break;
-    case'go':{closeOv();const v=d.v;if(v==='work')showWork(S.wkFrom,S.wkTo);else if(v==='cc')showCC();else if(v==='sched')showSched();else if(v==='branch'){S.view='branch';render();window.scrollTo(0,0)}else if(v==='ctl')showControl();else if(v==='vac')showVac();else if(v==='dose')doseOpen();else if(v==='med')showMed();else if(v==='an')showAnalytics();else if(v==='rev')showRevenue();else if(v==='pay'){S.pplMode=false;S.paySafe=false;showPay()}else if(v==='safe'){S.pplMode=false;S.paySafe=true;showPay(S.payFrom,S.payTo);loadSafe()}else if(v==='ppl'){S.pplMode=true;S.paySafe=false;S.pplId=null;showPay()}else if(v==='sal')showSalary(S.salFrom,S.salTo);break}
+    case'go':{closeOv();const v=d.v;if(v==='work')showWork(S.wkFrom,S.wkTo);else if(v==='cc')showCC();else if(v==='sched')showSched();else if(v==='branch'){S.view='branch';render();window.scrollTo(0,0)}else if(v==='ctl')showControl();else if(v==='vac')showVac();else if(v==='dose')doseOpen();else if(v==='price'&&typeof priceOpen==='function')priceOpen();else if(v==='med')showMed();else if(v==='an')showAnalytics();else if(v==='rev')showRevenue();else if(v==='pay'){S.pplMode=false;S.paySafe=false;showPay()}else if(v==='safe'){S.pplMode=false;S.paySafe=true;showPay(S.payFrom,S.payTo);loadSafe()}else if(v==='ppl'){S.pplMode=true;S.paySafe=false;S.pplId=null;showPay()}else if(v==='sal')showSalary(S.salFrom,S.salTo);break}
     case'salcopy':copyPay();break;
     case'salper':showSalary(d.from,d.to);break;
     case'saldates':S.salDates=!S.salDates;paint();break;

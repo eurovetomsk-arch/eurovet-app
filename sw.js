@@ -8,7 +8,7 @@
 /* Отдельный кэш на выпуск не даёт offline fallback смешать HTML и скрипты
    разных версий. */
 const V='ev2-shell-59';
-const BUILD='2.0.48';
+const BUILD='2.0.49';
 const SHELL=[
  "./",
  "index.html",
@@ -16,6 +16,7 @@ const SHELL=[
  "manifest.webmanifest",
  "styles/view.css",
  "styles/dose.css",
+ "styles/price.css",
  "ui2-common.css",
  "xlsx.core.min.js",
  "icon-v3.svg",
@@ -40,6 +41,7 @@ const SHELL=[
  "scripts/cardvtb.js",
  "scripts/analytics.js",
  "scripts/view.js",
+ "scripts/price.js",
  "fonts/montserrat-cyrillic-600-800.woff2",
  "fonts/montserrat-latin-600-800.woff2"
 ];

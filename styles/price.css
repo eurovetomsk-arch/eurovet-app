@@ -1,0 +1,21 @@
+/* П-1 «Счёт / смета» */
+.price-head h1{margin:6px 0 4px}
+.price-groups{flex-wrap:wrap;gap:6px;margin:8px 0}
+.price-groups .tile{flex:0 0 auto;padding:6px 10px;font-size:13px}
+.price-row{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+.price-main{flex:1;min-width:0;overflow-wrap:anywhere}
+.price-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;white-space:nowrap}
+.price-comp{margin:6px 0 0 16px;padding:0;font-size:13px}
+.price-comp li.off{opacity:.55}
+.price-line span{flex:1;min-width:0;overflow-wrap:anywhere}
+.price-qty{width:64px;text-align:center;padding:4px;font-size:15px}
+.price-disc input{max-width:120px}
+.linkbtn{background:none;border:0;padding:2px 0;color:var(--accent,#2b6cb0);text-decoration:underline;font:inherit;font-size:13px;cursor:pointer}
+.linkbtn[disabled]{opacity:.4;cursor:default}
+#price-bill .price-qtyrow{display:inline-flex;align-items:center;gap:6px;vertical-align:middle}
+#price-bill .price-qtyrow .btn{width:40px;min-width:40px;height:36px;padding:0;margin:0}
+#price-bill input.price-qty{width:64px;min-width:0;max-width:64px;height:36px;padding:2px 4px;margin:0;display:inline-block}
+#price-bill .price-disc input{max-width:110px}
+#price-bill .price-total span,#price-bill .price-total b{font-size:20px;font-weight:800;opacity:1}
+.card .tiles.price-groups{display:flex;grid-template-columns:none;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+.card .tiles.price-groups .tile{flex:0 0 auto;width:auto;min-height:0;padding:7px 12px;font-size:13px;white-space:nowrap;border-radius:18px}
