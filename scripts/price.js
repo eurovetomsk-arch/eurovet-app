@@ -127,7 +127,7 @@ function priceUnit(x){if(!x.c||!x.off||!x.off.length)return x.p;const cut=x.off.
 function priceSubtotal(bill){return priceR2((bill||PRICE.bill).reduce((a,x)=>a+priceR2(priceUnit(x)*x.q),0))}
 function priceDiscSum(bill,disc){return priceR2(priceSubtotal(bill)*priceDiscOk(disc)/100)}
 function priceBillTotal(bill,disc){const d=disc===undefined?PRICE.disc:disc;return priceR2(priceSubtotal(bill)-priceDiscSum(bill,d))}
-function priceAdd(id){const it=(PRICE.items||[]).find(x=>x.id===id);if(!it)return;const cur=PRICE.bill.find(x=>x.id===id);if(cur)cur.q=priceR2(cur.q+1);else PRICE.bill.push({id:it.id,t:it.t,u:it.u,p:it.p,q:1,...(it.c&&it.c.length?{c:it.c,off:[]}:{})});priceBillSave();priceBillPaint();toast('Добавлено: '+it.t,1800)}
+function priceAdd(id){const it=(PRICE.items||[]).find(x=>x.id===id);if(!it)return;const cur=PRICE.bill.find(x=>x.id===id);if(cur)cur.q=priceR2(cur.q+1);else PRICE.bill.push({id:it.id,t:it.t,u:it.u,p:it.p,q:1,...(it.c&&it.c.length?{c:it.c,off:[]}:{})});priceBillSave();priceBillPaint();const st=$('#price-sticky');if(st){st.classList.remove('bump');void st.offsetWidth;st.classList.add('bump')}}
 function priceQty(id,q){const cur=PRICE.bill.find(x=>x.id===id);if(!cur)return;q=priceR2(Number(String(q).replace(',','.')));if(!(q>0)){PRICE.bill=PRICE.bill.filter(x=>x.id!==id)}else cur.q=Math.min(q,9999);priceBillSave();priceBillPaint()}
 
 /* ---------- поиск ---------- */
@@ -147,7 +147,7 @@ function priceHtml(){
   h+='<div class="card"><label class="f"><span>Найти услугу, комплекс или товар</span><input id="price-q" data-price-input="q" value="'+esc(PRICE.q)+'" placeholder="например: стерилизация кошки" autocomplete="off"></label>';
   h+='<div class="tiles price-groups"><button type="button" class="tile'+(PRICE.group==='all'?' on':'')+'" data-price-act="group" data-value="all">Все</button>'+
     priceGroups(PRICE.items).slice(0,14).map(g=>'<button type="button" class="tile'+(PRICE.group===g?' on':'')+'" data-price-act="group" data-value="'+esc(g)+'">'+esc(g)+'</button>').join('')+'</div>';
-  h+='<div id="price-list"></div></div><div id="price-bill"></div>';
+  h+='<div id="price-list"></div><div id="price-sticky" class="price-sticky"></div></div><div id="price-bill"></div>';
   return h;
 }
 function priceListHtml(){
@@ -161,7 +161,7 @@ function priceListHtml(){
 }
 function priceBillHtml(){
   if(!PRICE.bill.length)return'<div class="card"><h2>Счёт</h2><p class="hint">Добавьте позиции кнопкой «+ В счёт».</p></div>';
-  return '<div class="card"><h2>Счёт · '+PRICE.bill.length+' поз.</h2>'+PRICE.bill.map(x=>{const u=priceUnit(x);
+  return '<div class="card"><div class="price-billhead"><h2>Счёт · '+PRICE.bill.length+' поз.</h2><button type="button" class="btn sec small" data-price-act="tosearch">↑ К поиску</button></div>'+PRICE.bill.map(x=>{const u=priceUnit(x);
     return '<div class="srow price-line"><span>'+esc(x.t)+'<br><small>'+money(u)+' × </small>'+
     '<span class="price-qtyrow"><button type="button" class="btn sec small" data-price-act="minus" data-id="'+esc(x.id)+'">−</button><input class="price-qty" data-price-input="qty" data-id="'+esc(x.id)+'" inputmode="decimal" value="'+esc(String(x.q))+'">'+
     '<button type="button" class="btn sec small" data-price-act="plus" data-id="'+esc(x.id)+'">+</button></span>'+
@@ -184,8 +184,11 @@ function pricePrint(){
   const w=window.open('','_blank');if(!w){toast('Разрешите всплывающие окна для печати.',5000);return}
   w.document.open();w.document.write(html);w.document.close();w.focus();setTimeout(()=>{try{w.print()}catch(e){}},300);
 }
+function priceScrollTo(el){if(!el)return;const y=el.getBoundingClientRect().top+window.scrollY-90;window.scrollTo(0,Math.max(0,y))}
 function priceListPaint(){const e=$('#price-list');if(e)e.innerHTML=priceListHtml()}
-function priceBillPaint(){const e=$('#price-bill');if(e)e.innerHTML=priceBillHtml()}
+function priceStickyPaint(){const e=$('#price-sticky');if(!e)return;if(!PRICE.bill.length){e.innerHTML='';e.hidden=true;return}e.hidden=false;
+  e.innerHTML='<button type="button" class="price-stickybtn" data-price-act="tobill"><span>Счёт · '+PRICE.bill.length+' поз.</span><b>'+money(priceBillTotal())+'</b><span class="go">Открыть ›</span></button>'}
+function priceBillPaint(){const e=$('#price-bill');if(e)e.innerHTML=priceBillHtml();priceStickyPaint()}
 function pricePaint(){if(S.view!=='price')return;priceListPaint();priceBillPaint()}
 
 document.addEventListener('input',e=>{
@@ -211,6 +214,8 @@ document.addEventListener('click',e=>{
     else if(a==='plus'){const x=PRICE.bill.find(y=>y.id===id);if(x)priceQty(id,x.q+1)}
     else if(a==='minus'){const x=PRICE.bill.find(y=>y.id===id);if(x)priceQty(id,x.q-1)}
     else if(a==='clear'){if(confirm('Очистить счёт?')){PRICE.bill=[];PRICE.disc=0;priceBillSave();priceBillPaint()}}
+    else if(a==='tobill')priceScrollTo($('#price-bill'));
+    else if(a==='tosearch'){const q=$('#price-q');if(q){priceScrollTo(q);try{q.focus({preventScroll:true});q.select()}catch(e){}}}
     else if(a==='bopen'){PRICE.bopen=PRICE.bopen===id?null:id;priceBillPaint()}
     else if(a==='cpos'){const x=PRICE.bill.find(y=>y.id===id),i=Number(b.dataset.i);if(x&&x.c&&x.c[i]){x.off=x.off||[];x.off=x.off.includes(i)?x.off.filter(j=>j!==i):x.off.concat(i);priceBillSave();priceBillPaint()}}
     else if(a==='print')pricePrint();

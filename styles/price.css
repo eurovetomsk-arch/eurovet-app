@@ -19,3 +19,12 @@
 #price-bill .price-total span,#price-bill .price-total b{font-size:20px;font-weight:800;opacity:1}
 .card .tiles.price-groups{display:flex;grid-template-columns:none;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:4px;-webkit-overflow-scrolling:touch}
 .card .tiles.price-groups .tile{flex:0 0 auto;width:auto;min-height:0;padding:7px 12px;font-size:13px;white-space:nowrap;border-radius:18px}
+.price-sticky{position:sticky;bottom:10px;z-index:5;margin-top:10px}
+body.has-bottom-bar .price-sticky{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+.price-stickybtn{display:flex;width:100%;align-items:center;gap:10px;justify-content:space-between;padding:12px 16px;border:0;border-radius:16px;background:var(--accent,#2f6f86);color:#fff;font:inherit;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer}
+.price-stickybtn b{font-size:18px}
+.price-stickybtn .go{opacity:.9;font-size:14px}
+.price-billhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.price-billhead h2{margin:0}
+@keyframes priceBump{0%{transform:scale(1)}40%{transform:scale(1.04)}100%{transform:scale(1)}}
+.price-sticky.bump .price-stickybtn{animation:priceBump .35s ease}

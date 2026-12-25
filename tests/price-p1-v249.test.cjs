@@ -35,6 +35,6 @@ ok(/Итого: /.test(run('priceBillText()'))&&/без: Перчатки/.test(
   ok(!/prime_cost|party_accounts/.test(src),'закупочные цены не попадают в приложение');
   ok(/PRICE_TTL=14\*864e5/.test(src)&&/PRICE_MAX_TRIES=5/.test(src),'14 дней и 5 попыток');
   const cfg=rd('config.js');ok(/price_calc:true/.test(cfg)&&['head','admin','doctor','assistant_clinical','assistant_tech'].every(r=>new RegExp(r+":Object\\.freeze\\(\\[[^\\]]*'price_calc'").test(cfg)),'плитка у всех нужных ролей');
-  const v=/appVer:'([^']+)'/.exec(rd('scripts/common.js'))[1];ok(v==='2.0.49'&&rd('sw.js').includes("BUILD='2.0.49'")&&rd('sw.js').includes('"scripts/price.js"')&&rd('index.html').includes('scripts/price.js?v=249'),'версия и оболочка 2.0.49');
+  const v=/appVer:'([^']+)'/.exec(rd('scripts/common.js'))[1];ok(v===rd('sw.js').match(/BUILD='([^']+)'/)[1]&&rd('sw.js').includes('"scripts/price.js"')&&/scripts\/price\.js\?v=\d+/.test(rd('index.html')),'версия и оболочка совпадают, price.js в оболочке');
   console.log('ALL PASS '+n);
 })().catch(e=>{console.error(e);process.exit(1)});
