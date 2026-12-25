@@ -6,7 +6,10 @@
 const PRICE={key:null,number:null,name:'',items:null,hash:null,date:null,offline:false,q:'',group:'all',limit:30,open:null,
   bill:[],disc:0,busy:false,err:'',syncing:false,tries:0};
 const PRICE_DB='ev_price_v1',PRICE_STORE='vault',PRICE_TTL=14*864e5,PRICE_ITER=210000,PRICE_MAX_PEOPLE=5,PRICE_MAX_TRIES=5,PRICE_BILL_KEY='ev_price_bill';
-const priceEnabled=()=>!!(typeof UI2!=='undefined'&&UI2.moduleBuilt&&UI2.moduleBuilt.price_calc===true&&window.crypto&&crypto.subtle&&window.indexedDB);
+const priceOn=()=>!!(typeof UI2!=='undefined'&&UI2.moduleBuilt&&UI2.moduleBuilt.price_calc===true);
+/* защищённое хранилище есть не во всех браузерах Android: без него экран работает только с интернетом */
+const priceVaultOk=()=>{try{return !!(window.isSecureContext!==false&&window.crypto&&crypto.subtle&&window.indexedDB)}catch(e){return false}};
+const priceEnabled=()=>priceOn()&&priceVaultOk();
 
 /* ---------- хранилище ---------- */
 function priceDb(){return new Promise((res,rej)=>{const r=indexedDB.open(PRICE_DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(PRICE_STORE,{keyPath:'number'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
@@ -76,10 +79,18 @@ async function priceLoadItems(){
 }
 
 /* ---------- открыть экран ---------- */
+async function priceOnlineOnly(note){
+  if(!S.token){PRICE.err='Войдите в приложение, чтобы загрузить прайс.';return}
+  try{const r=await rpc('ev_price_list',{p_token:S.token,p_hash:null},20000);
+    if(r&&r.ok&&Array.isArray(r.items)){PRICE.items=r.items.map(x=>({id:x[0],t:x[1],g:x[2],u:x[3],p:Number(x[4])||0,k:x[5],c:x[6]||null,lc:String(x[1]).toLowerCase().replace(/ё/g,'е')}));PRICE.date=r.price_date;PRICE.err=note||''}
+    else PRICE.err=r&&r.error==='session'?'Сессия закончилась. Войдите заново.':'Прайс пока не загружен на сервере.';
+  }catch(e){PRICE.err=e&&e.net?'Нет связи. Прайс не загружен.':'Прайс не загрузился.'}
+}
 async function priceOpen(){
-  if(!priceEnabled())return;
+  if(!priceOn())return;
+  if(!priceVaultOk()){closeOv();S.view='price';PRICE.offline=false;PRICE.q='';PRICE.group='all';PRICE.limit=30;PRICE.open=null;PRICE.err='';if(!PRICE.number)PRICE.number=(S.person&&String(S.person.id||''))||'x';priceBillLoad();render();window.scrollTo(0,0);if(!PRICE.items)await priceOnlineOnly('На этом телефоне прайс без интернета недоступен (браузер не поддерживает защищённое хранилище). С интернетом всё работает.');if(S.view==='price')paint();return}
   closeOv();S.view='price';PRICE.q='';PRICE.group='all';PRICE.limit=30;PRICE.open=null;PRICE.err='';priceBillLoad();render();window.scrollTo(0,0);
-  if(!PRICE.key){PRICE.err='Войдите заново, чтобы загрузить прайс.';paint();return}
+  if(!PRICE.key){if(S.token&&!PRICE.items)await priceOnlineOnly('');else if(!PRICE.items)PRICE.err='Войдите в приложение, чтобы загрузить прайс.';paint();return}
   try{if(!PRICE.items)await priceLoadItems()}catch(e){PRICE.err='Прайс на устройстве не открылся.'}
   if(!PRICE.offline)priceSync().then(()=>{if(S.view==='price'&&!PRICE.items)priceLoadItems().catch(()=>{})});
   paint();
@@ -143,7 +154,7 @@ function priceHtml(){
   let h='<section class="price-head"><button class="dose-back" data-price-act="back">‹ '+(PRICE.offline?'К входу':'Назад')+'</button><h1>Счёт / смета</h1>';
   h+='<p class="hint">'+(PRICE.date?'Прайс Vetmanager от '+esc(ruDate(String(PRICE.date).slice(0,10))):'Прайс ещё не загружен')+(PRICE.offline?' · без интернета':'')+'. Цены как в Ветменеджере.</p></section>';
   if(PRICE.err)h+='<div class="chk bad"><i>!</i><div>'+esc(PRICE.err)+'</div></div>';
-  if(!PRICE.items){h+='<div class="card"><p class="hint">'+(PRICE.syncing||!PRICE.offline?'Загружаем прайс…':'Прайс на устройстве не найден.')+'</p></div>';return h+'<div id="price-bill"></div>'}
+  if(!PRICE.items){h+='<div class="card"><p class="hint">'+(PRICE.err?'Прайс недоступен.':PRICE.syncing||!PRICE.offline?'Загружаем прайс…':'Прайс на устройстве не найден.')+'</p></div>';return h+'<div id="price-bill"></div>'}
   h+='<div class="card"><label class="f"><span>Найти услугу, комплекс или товар</span><input id="price-q" data-price-input="q" value="'+esc(PRICE.q)+'" placeholder="например: стерилизация кошки" autocomplete="off"></label>';
   h+='<div class="tiles price-groups"><button type="button" class="tile'+(PRICE.group==='all'?' on':'')+'" data-price-act="group" data-value="all">Все</button>'+
     priceGroups(PRICE.items).slice(0,14).map(g=>'<button type="button" class="tile'+(PRICE.group===g?' on':'')+'" data-price-act="group" data-value="'+esc(g)+'">'+esc(g)+'</button>').join('')+'</div>';
@@ -204,7 +215,8 @@ document.addEventListener('click',e=>{
   const b=e.target.closest&&e.target.closest('[data-price-act]');if(!b)return;
   const a=b.dataset.priceAct,id=b.dataset.id;
   try{
-    if(a==='offline-open')priceOfflineForm();
+    if(a==='open')priceOpen();
+    else if(a==='offline-open')priceOfflineForm();
     else if(a==='offline-go')priceOfflineGo();
     else if(a==='back')priceLeave();
     else if(a==='group'){PRICE.group=b.dataset.value;PRICE.limit=30;document.querySelectorAll('[data-price-act="group"]').forEach(x=>x.classList.toggle('on',x.dataset.value===PRICE.group));priceListPaint()}

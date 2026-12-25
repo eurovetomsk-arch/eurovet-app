@@ -170,7 +170,7 @@ function homeTileKeys(){
 }
 function homeTileHtml(k){
   if(k==='card_vtb'&&typeof cardTileHtml==='function')return cardTileHtml();
-  const m=HOME_TILE_META[k],built=(UI2.moduleBuilt||{})[k]===true,attrs=built?(m.act?' data-act="'+m.act+'"':' data-act="go" data-v="'+m.view+'"'):' data-act="prepare" data-k="'+k+'"';
+  const m=HOME_TILE_META[k],built=(UI2.moduleBuilt||{})[k]===true,attrs=built&&k==='price_calc'?' data-price-act="open"':built?(m.act?' data-act="'+m.act+'"':' data-act="go" data-v="'+m.view+'"'):' data-act="prepare" data-k="'+k+'"';
   return '<button class="glass ui2-role-tile '+m.size+'"'+attrs+'><span class="ic">'+homeIcon(k)+'</span><span><span class="t">'+esc(m.title)+'</span><span class="sub">'+esc(m.sub)+'</span>'+((k==='supplies'||k==='supplies_all_requests')&&typeof medTileBadge==='function'?medTileBadge():'')+'</span></button>';
 }
 /* свод §17: у не-руководителей разделы — Работа → Препараты → Клиника; у руководителя — Финансы → Препараты → Клиника (§15/«главная на плитках») */
@@ -207,3 +207,5 @@ function prepareHtml(){
   const m=HOME_TILE_META[S.prepareKey]||{title:'Раздел',prepare:'Этот раздел появится в одной из следующих тестовых сборок.'};
   return '<section class="ui2-home-screen"><div class="ui2-greeting"><small>'+esc(stageRole(S.person))+'</small><h1>Раздел готовится</h1></div><div class="glass ui2-prepare"><span class="ic">'+homeIcon(S.prepareKey)+'</span><h2>'+esc(m.title)+'</h2><p>'+esc(m.prepare||'Этот раздел появится в одной из следующих тестовых сборок.')+'</p><button class="btn" data-act="go" data-v="branch">На главную</button></div></section>';
 }
+/* 2.0.51: если модуль «Счёт / смета» не загрузился (старая копия файлов), нажатие не молчит */
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-price-act="open"]');if(b&&typeof priceOpen!=='function')toast('Приложение обновляется. Закройте его полностью и откройте снова.',7000)});
