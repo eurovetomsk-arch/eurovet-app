@@ -79,8 +79,8 @@ function compute(){
   const phAny=f.ph_val!==''||f.ph_cash!==''||f.ph_cashless!=='';
   add('pharm','Аптека: нал + безнал = вал аптеки',phc+phn-phv,phAny,'нал '+money(phc)+' + безнал '+money(phn)+' vs вал '+money(phv),
     'вал, нал и безнал аптеки (если аптека не работала, оставьте пустыми — пункт можно не учитывать)');
-  add('box','Итог инкассации = начало − расходы + нал (клиника+аптека) + аванс наличными − компенсации и сертификаты',N(f.close)-expected,f.close!==''&&f.open!=='','по расчёту '+money(expected)+(advc||nc?' (аванс наличными '+money(advc)+(nc?', без денег −'+money(nc):'')+')':'')+', введено '+money(N(f.close)),
-    ms([f.open===''&&'«Начало смены»',f.close===''&&'«Итог инкассации» (сколько наличных в кассе)']));
+  add('box','Остаток в кассе = начало − расходы + нал (клиника+аптека) + аванс наличными − компенсации и сертификаты',N(f.close)-expected,f.close!==''&&f.open!=='','по расчёту '+money(expected)+(advc||nc?' (аванс наличными '+money(advc)+(nc?', без денег −'+money(nc):'')+')':'')+', введено '+money(N(f.close)),
+    ms([f.open===''&&'«Начало смены»',f.close===''&&'«Остаток наличных в кассе на конец смены»']));
   if(nc>0)add('nc','Компенсации и сертификаты не больше нал + аванс наличными',Math.max(0,nc-(cash+phc+advc)),true,'без денег '+money(nc)+' vs нал клиники+аптеки+аванс '+money(cash+phc+advc));
   const prev=c&&c.prev&&c.prev.closing!=null?Number(c.prev.closing):null;
   if(prev!=null)add('prev','Начало = итог за '+ruDate(c.prev.date),open-prev,f.open!=='','вчера итог '+money(prev)+', принято на начало '+money(open),'«Начало смены»');
@@ -92,7 +92,7 @@ function validate(){
   const bad=(path,message)=>{errs.push(message);fields.push([path,message])};
   const need=(k,l)=>{const v=num(f[k]);if(v==null||isNaN(v))bad(k,'Заполните поле '+l)};
   if(!Object.keys(f.admins).length)errs.push('Отметьте, кто работал администратором');
-  need('total','«Клиника общая»');need('cash','«Нал клиники»');need('cashless','«Безнал клиники»');need('open','«Начало смены»');need('close','«Итог инкассации»');
+  need('total','«Клиника общая»');need('cash','«Нал клиники»');need('cashless','«Безнал клиники»');need('open','«Начало смены»');need('close','«Остаток наличных в кассе на конец смены»');
   // 2872: an unavailable handover must not prevent the daily report.
   const LBL={ph_val:'Вал аптеки',ph_cash:'Нал аптеки',ph_cashless:'Безнал аптеки',adv_cash:'Аванс принят наличными',debt:'Долг клиентов',repaid:'Погашен прошлый долг',adv_cashless:'Аванс принят безналично',adv_out:'Аванс списан',comp:'Компенсация клиенту',cert:'Оплата сертификатом'};
   Object.keys(LBL).forEach(k=>{if(isNaN(num(f[k])))bad(k,'Некорректное число в поле «'+LBL[k]+'»')});
@@ -105,6 +105,9 @@ function validate(){
     if(e.article==='Другое'&&(e.comment||'').trim().length<3)bad('expenses.'+i+'.comment','Напишите в комментарии, на что потрачено.')});
   if((N(f.comp)>0||N(f.cert)>0)&&!(f.nc_comment||'').trim())bad('nc_comment','Укажите причину компенсации или оплаты сертификатом, без ФИО клиента.');
   Object.entries(f.assistants).forEach(([k,a])=>{if(!isFinite(a.fn)||!isFinite(a.fx))errs.push('Фиксации ассистента')});
+  /* 2.0.54: передача администратора руководителю обязана стоять в расходах «Инкассация МР» (иначе деньги не дойдут до сейфа) */
+  {const ta=transitAmounts();if(ta.adminAmount>0&&!(ta.headAmount>0)&&!S.headFix){const dec=transitDeclared();
+    if(Math.abs(r2(dec-ta.adminAmount))>CFG.tol)errs.push('Передано руководителю '+money(ta.adminAmount)+', а в расходах «'+MR_EXPENSE+'» '+money(dec)+'. Поставьте в расходы строку «'+MR_EXPENSE+'» на '+money(ta.adminAmount)+' — или исправьте передачу.')}}
   const calc=compute();
   const red=calc.checks.filter(c=>c.ready&&!c.ok);
   if(red.length&&!f.diff_reason.trim())bad('diff_reason','Укажите причину расхождений.');
@@ -216,6 +219,7 @@ async function submit(){
       (S.transit?.head_safe===true&&!S.ctxOffline&&navigator.onLine&&canReport()?loadTransit(S.branch,S.date):null);
     if(pending)await pending;
     if(S.view!=='form'||!form||S.form!==form||!yesterdayReportReady())return;
+    if(!S.ctx?.current||S.draftTs)fillAdminHandoffInReport();
     const v=validate();
     if(v.errs.length){
       S.formErrors=v.errs.slice();render();
@@ -223,6 +227,14 @@ async function submit(){
       if(visible.length){visible.forEach(([el,message],i)=>fieldError(el,message,i===0));return}
       overlay('<h2>Что нужно заполнить</h2><ul>'+v.errs.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><button class="btn" data-act="ovclose">Вернуться к отчёту</button>');return;
     }
+    /* 2.0.54: недостача в кассе без передачи — спросить, не отдавали ли деньги руководителю */
+    {const box=(v.calc.checks||[]).find(c=>c.id==='box'),ta=transitAmounts();
+      if(box&&box.ready&&!box.ok&&Number(box.diff)<-100&&!(ta.adminAmount>0)&&!(ta.headAmount>0)&&!S.headFix&&!isHead()&&form._shortOk!==true){
+        overlay('<h2>В кассе меньше на '+money(-Number(box.diff))+'</h2><p>Сегодня передавали деньги руководителю?</p>'
+          +'<button class="btn" data-act="transitgive">Да — оформить «Отдал инкассацию»</button>'
+          +'<button class="btn sec" data-act="shortok" style="margin-top:8px">Нет, другая причина — отправить отчёт</button>'
+          +'<button class="btn sec" data-act="ovclose" style="margin-top:8px">Вернуться к отчёту</button>');return;
+      }}
     S.formErrors=[];
     if(!Object.keys(S.form.assistants).length&&S.form.no_assistant!==true){
       overlay('<h2>В смене не было ассистента?</h2><p class="hint">Подтвердите это отдельно или вернитесь к форме и добавьте ассистента. Без выбора отчёт не отправится.</p><button class="btn" data-act="assistantnone">Да, не было</button><button class="btn sec" style="margin-top:8px" data-act="assistantadd">Добавить ассистента</button>');
@@ -372,7 +384,7 @@ const HINTS={
   open:['Начало смены','Сколько наличных администратор фактически принял утром. Для нового отчёта сумма подставляется автоматически из блока «Утренний приём кассы» — повторно вводить её не нужно. В уже сданном отчёте поле можно исправить отдельной версией.'],
   exp:['Расходы','Деньги, которые взяли из кассы за день: инкассация, возвраты, хозяйственные расходы и т. п. Для каждого расхода выберите статью и введите сумму. Если подходящей статьи нет, выберите «Другое» и напишите в комментарии, на что потрачено.'],
   retm:['Возврат: наличными или безналично','Если вернули деньги клиенту наличными из кассы, выберите «Наличными из кассы»: сумма вычтется из кассы. Если вернули на карту или переводом, выберите «Безналично»: деньги из кассы не уходили, поэтому в расчёте кассы эта сумма не вычитается. Выбрать нужно обязательно.'],
-  close:['Итог инкассации','Сколько наличных реально лежит в кассе на конец дня. Введите это число по факту. Страница сравнит его с уже рассчитанным движением денег за смену.'],
+  close:['Остаток наличных в кассе на конец смены','Сколько наличных реально лежит в кассе на конец дня. Введите это число по факту. Страница сравнит его с уже рассчитанным движением денег за смену.'],
   assist:['Ассистенты','Отметьте, кто работал. Для каждого введите число обычных и рентгеновских фиксаций. Если время прихода или ухода отличалось от 9:00 или 21:00, укажите фактическое время. С 1 декабря приложение учитывает его в оплате смены автоматически.'],
   checks:['Проверка','Страница только подсвечивает расхождения, ваши цифры она не меняет. Зелёный: сходится (разница до 10 ₽ включительно). Красный: расхождение больше 10 ₽, нужна причина. Серый: пока не хватает данных, под ним написано, чего именно.'],
   diff:['Причина расхождения','Если есть красные пункты, напишите, почему не сходится (например, ошибка ввода или сумма не из списка). Без причины отчёт с расхождением не отправится.']
@@ -445,6 +457,8 @@ function fillPickupInReport(){
     const marked=expenses.filter(e=>e.head_pickup===true);
     if(marked.length===1&&num(marked[0].amount)===safeAmount)return;
     if(S.ctx.current&&!S.headFix&&!S.draftTs)return;
+    /* 2.0.54: руководитель ничего не забирал — не выходим, ниже ставится передача администратора (№4725) */
+    if(!(safeAmount>0)&&!marked.length&&adminAmount>0){fillAdminHandoffInReport();return}
     S.form.expenses=expenses.filter(e=>e.head_pickup!==true);
     if(safeAmount>0){
       const manual=transitExpenses();
@@ -455,6 +469,7 @@ function fillPickupInReport(){
       else S.form.expenses.unshift(locked);
     }
     if(safeAmount>0||marked.length)saveDraftNow();
+    if(!(safeAmount>0)&&adminAmount>0)fillAdminHandoffInReport();
     return;
   }
   if(S.ctx?.current&&!S.draftTs)return;
@@ -617,7 +632,7 @@ function viewForm(){
       '<button class="btn sec small" data-act="delExp" data-i="'+i+'">Удалить расход</button></div>';
   });
   h+='<button class="btn sec small" data-act="addExp">+ Расход</button>';
-  h+=nfield('close','Итог инкассации (сколько наличных в кассе сейчас), ₽',f.close,'','close');
+  h+=nfield('close','Остаток наличных в кассе на конец смены, ₽',f.close,'','close');
   h+='<div class="sum"><span>Расходы из кассы</span><b id="s-exp"></b></div><div class="sum" id="s-expn-row" hidden><span>Возвраты безналично (не из кассы)</span><b id="s-expn"></b></div><div class="sum"><span>Итог по расчёту системы</span><b id="s-exp2"></b></div></div>';
 
   h+='<div class="card k-assist"><h2>Ассистенты'+hbtn('assist')+'</h2><p class="hint">Отметьте, кто работал, и сколько фиксаций сделал.</p><div class="tiles">'+

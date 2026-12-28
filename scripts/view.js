@@ -693,6 +693,7 @@ document.addEventListener('click',async e=>{
     case'perendstd':payEndGo(true);break;
     case'safeadd':doSafeAdd();break;
     case'transitgive':transitGiveForm();break;
+    case'shortok':if(S.form)S.form._shortOk=true;closeOv();submit();break;
     case'transitfix':transitFixForm();break;
     case'transitfixgo':doTransit('admin',true);break;
     case'transitpickup':transitPickupForm();break;
