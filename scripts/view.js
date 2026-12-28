@@ -156,6 +156,7 @@ function loadTransit(branch,date){
     try{
       const r=await rpc('ev_collection_transit_list',{p_token:read.token,p_branch:read.branch,p_date:read.date},8000);
       if(!r?.ok||read.token!==S.token||transitRead!==read)return;
+      if(typeof p3AfterTransit==='function'){await p3AfterTransit(read,r);if(read.token!==S.token||transitRead!==read)return} /* 2.0.55 П-3 */
       if(S.view==='form'){
         if(read.branch!==S.branch||read.date!==S.date||read.form!==S.form)return;
         S.transit=r;fillPickupInReport();paint();
@@ -166,6 +167,7 @@ function loadTransit(branch,date){
 }
 function activeAdminTransit(){return((S.transit&&S.transit.items)||[]).find(x=>String(x.branch)===String(S.branch)&&String(x.date)===String(S.date)&&x.source==='admin'&&x.status!=='cancelled')||null}
 function transitGiveForm(){
+  if(typeof p3DayHere==='function'&&p3DayHere()){if(isHead()){toast('Руководитель записывает «Забрал с филиала» на главной',6000);return}p3GiveForm();return} /* 2.0.55 П-3 */
   const cur=activeAdminTransit();
   if(cur){
     overlay('<h2>Инкассация уже записана</h2><p>Передано <b>'+money(Number(cur.amount))+'</b>'+(cur.recipient?' · '+esc(cur.recipient):'')+'.</p><p class="hint">Повторная запись не создаётся. Если сумма или получатель указаны неверно, исправьте запись с обязательной причиной.</p><button class="btn" data-act="transitfix">Исправить</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Закрыть</button>');
@@ -187,6 +189,8 @@ function headPickupControls(){
     '<button type="button" class="btn sec small" data-act="headpickcancel" data-id="'+esc(r.id)+'">Отменить запись</button></div>').join(''):'';
 }
 function transitPickupForm(){
+  S.p3List=false;
+  if(typeof P3!=='undefined'&&P3.srv!==false&&isHead()){p3PickupForm();return} /* 2.0.55 П-3; без сервера П-3 — прежняя форма */
   S.transitUid=S.transitUid||uid();
   overlay('<h2>Забрал с филиала</h2><label class="f"><span>Филиал</span><select id="trb">'+BRANCHES.filter(x=>!x.testOnly).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.title)+'</option>').join('')+'</select></label><label class="f"><span>Сумма, ₽</span><input id="tra" inputmode="decimal"></label><button class="btn" data-act="transitgo" data-source="head">Забрал</button><button class="btn sec" style="margin-top:8px" data-act="ovclose">Закрыть</button>'+headPickupControls());
 }
@@ -702,6 +706,21 @@ document.addEventListener('click',async e=>{
     case'headpickchange':await changeHeadPickup(d.id,d.edit==='1',b);break;
     case'safeexclretry':retrySafeExcl();break;
     case'transitgo':doTransit(d.source);break;
+    /* 2.0.55 П-3 */
+    case'p3send':await p3Send();break;
+    case'p3same':await p3ChooseGo('same',d.id);break;
+    case'p3samewrong':await p3ChooseGo('samewrong',d.id);break;
+    case'p3diff':await p3ChooseGo('diff');break;
+    case'p3confirm':await p3Act(d.id,'confirm');break;
+    case'p3fixform':p3FixForm(d.id);break;
+    case'p3fixgo':await p3FixGo(d.id);break;
+    case'p3list':p3ListOpen();p3LoadOpen(true);break;
+    case'p3listclose':S.p3List=false;closeOv();break;
+    case'p3do':await p3Ask(d.id,d.k);break;
+    case'p3wrongform':p3WrongForm(d.id);break;
+    case'p3wronggo':await p3WrongGo(d.id);break;
+    case'p3offform':p3OffForm(d.id);break;
+    case'p3offgo':await p3OffGo(d.id);break;
     case'safecancel':doSafeCancel(d.id);break;
     case'advform':advForm(d.id);break;
     case'advgo':doAdvAdd(d.id);break;
@@ -778,7 +797,7 @@ document.addEventListener('click',async e=>{
     case'clearDraft':if(confirm('Очистить все введённые цифры в этой форме?')){LS.del(draftKey());S.draftTs=null;S.form=S.ctx.current?formFromReport(S.ctx.current.data):freshForm();syncOpeningFromHandover();if(!S.ctxOffline)loadTransit(S.branch,S.date);render()}break;
     case'addExp':S.form.expenses.push({article:'',amount:'',comment:'',method:''});saveDraft();render();break;
     case'expm':{const e=S.form.expenses[Number(d.i)];if(e){e.method=d.m;saveDraft();const y=window.scrollY;render();window.scrollTo(0,y)}break}
-    case'delExp':if(S.form?.expenses[Number(d.i)]?.head_pickup!==true){S.form.expenses.splice(Number(d.i),1);saveDraft();render()}break;
+    case'delExp':if(S.form?.expenses[Number(d.i)]?.head_pickup!==true&&S.form?.expenses[Number(d.i)]?.transfer_id==null){S.form.expenses.splice(Number(d.i),1);saveDraft();render()}break;
     case'addOther':S.form.others.push({title:'',val:''});saveDraft();render();break;
     case'delOther':S.form.others.splice(Number(d.i),1);saveDraft();render();break;
     case'submit':if(!S.busy)submit();break;

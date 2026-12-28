@@ -40,7 +40,7 @@ function formFromReport(d){ // загрузка ранее сданной вер
   f.total=s(d.total);f.cash=s(d.cash);f.cashless=s(d.cashless);
   f.ph_val=s(d.pharmacy&&d.pharmacy.val);f.ph_cash=s(d.pharmacy&&d.pharmacy.cash);f.ph_cashless=s(d.pharmacy&&d.pharmacy.cashless);
   f.open=s(d.cashbox&&d.cashbox.opening);f.close=s(d.cashbox&&d.cashbox.closing);
-  f.expenses=((d.cashbox&&d.cashbox.expenses)||[]).map(e=>({article:e.article||'',amount:s(e.amount),comment:e.comment||'',method:e.method||(isRet(e.article||'')?'cash':''),...(e.head_pickup===true?{head_pickup:true}:{})}));
+  f.expenses=((d.cashbox&&d.cashbox.expenses)||[]).map(e=>({article:e.article||'',amount:s(e.amount),comment:e.comment||'',method:e.method||(isRet(e.article||'')?'cash':''),...(e.head_pickup===true?{head_pickup:true}:{}),...(e.transfer_id!=null?{transfer_id:Number(e.transfer_id)}:{})}));
   (d.assistants||[]).forEach(a=>f.assistants[a.role+':'+a.id]={fn:a.fix_normal||0,fx:a.fix_xray||0,left:a.left||'',came:a.came||''});
   f.no_assistant=!!d.no_assistant&&!Object.keys(f.assistants).length;
   f.note=d.note||'';f.adv_cash=s(d.advance_cash);f.adv_cashless=s(d.advance_cashless);f.adv_out=s(d.advance_out);f.comp=s(d.noncash&&d.noncash.bonus);f.cert=s(d.noncash&&d.noncash.certificate);f.nc_comment=(d.noncash&&d.noncash.comment)||'';f.debt=s(d.debt);f.debt_comment=d.debt_comment||'';f.repaid=s(d.debt_repaid);f.diff_reason=d.diff_reason||'';
@@ -106,7 +106,10 @@ function validate(){
   if((N(f.comp)>0||N(f.cert)>0)&&!(f.nc_comment||'').trim())bad('nc_comment','Укажите причину компенсации или оплаты сертификатом, без ФИО клиента.');
   Object.entries(f.assistants).forEach(([k,a])=>{if(!isFinite(a.fn)||!isFinite(a.fx))errs.push('Фиксации ассистента')});
   /* 2.0.54: передача администратора руководителю обязана стоять в расходах «Инкассация МР» (иначе деньги не дойдут до сейфа) */
-  {const ta=transitAmounts();if(ta.adminAmount>0&&!(ta.headAmount>0)&&!S.headFix){const dec=transitDeclared();
+  /* 2.0.55 П-3: в день П-3 строки ставятся по номерам передач; ручную «Инкассация МР» не принимаем */
+  const p3=typeof p3DayHere==='function'&&!!p3DayHere();
+  if(p3)p3FormErrors().forEach(([path,m])=>bad(path,m));
+  if(!p3){const ta=transitAmounts();if(ta.adminAmount>0&&!(ta.headAmount>0)&&!S.headFix){const dec=transitDeclared();
     if(Math.abs(r2(dec-ta.adminAmount))>CFG.tol)errs.push('Передано руководителю '+money(ta.adminAmount)+', а в расходах «'+MR_EXPENSE+'» '+money(dec)+'. Поставьте в расходы строку «'+MR_EXPENSE+'» на '+money(ta.adminAmount)+' — или исправьте передачу.')}}
   const calc=compute();
   const red=calc.checks.filter(c=>c.ready&&!c.ok);
@@ -131,7 +134,7 @@ function buildData(calc){
     total:N(f.total),cash:N(f.cash),cashless:N(f.cashless),
     pharmacy:{val:N(f.ph_val),cash:N(f.ph_cash),cashless:N(f.ph_cashless)},
     cashbox:{opening:N(f.open),
-      expenses:f.expenses.map(e=>({article:e.article,amount:N(e.amount),comment:(e.comment||'').trim()||null,method:isRet(e.article)?e.method:'cash',...(e.head_pickup===true?{head_pickup:true}:{})})),
+      expenses:f.expenses.map(e=>({article:e.article,amount:N(e.amount),comment:(e.comment||'').trim()||null,method:isRet(e.article)?e.method:'cash',...(e.head_pickup===true?{head_pickup:true}:{}),...(e.transfer_id!=null?{transfer_id:Number(e.transfer_id)}:{})})),
       closing:N(f.close),expected_closing:calc.expected,prev_closing:(c.prev&&c.prev.closing!=null)?Number(c.prev.closing):null},
     assistants,no_assistant:assistants.length===0&&f.no_assistant===true,
     fix_totals:{normal:assistants.reduce((a,x)=>a+x.fix_normal,0),xray:assistants.reduce((a,x)=>a+x.fix_xray,0)},
@@ -195,6 +198,7 @@ function kick(auto=true){
     else{resetOffline();flush(auto)}
   }
   kickHandover();
+  if(typeof p3Replay==='function')p3Replay(); /* 2.0.55: сохранённая передача после обрыва связи */
 }
 
 /* L34: защита от двойного нажатия «Отправить» — пока идёт одна сдача, вторая не начинается */
@@ -255,6 +259,7 @@ async function submit(){
       client_time:new Date().toISOString(),status:'new',branchTitle:(BRANCHES.find(b=>b.id===S.branch)||{}).title,
       summary:summaryText(data),dk,dts};
     if(S.yday)it.yesterdayActor=String(S.person.id);
+    if(typeof P3!=='undefined')P3.mismatch=null;
     S.queue.push(it);
     if(!saveQueue()){toast('Не удалось сохранить на устройстве! Скопируйте итоги вручную.',8000)}
     S.done={uid:it.uid,sent:false,version:null,summary:it.summary,branch:it.branchTitle,date:S.date};
@@ -266,7 +271,7 @@ async function submit(){
 /* ====== L34: отказ сервера возвращает в форму ======
    Состояния: черновик → отправка (очередь) → принят / отказ (назад в форму) / нет связи (ждёт в очереди).
    Содержательный отказ не повторяется сам: повтор того же отчёта даст тот же отказ. */
-const REP_REJECT={person_two_branches:1,data:1,branch:1,forbidden:1,date_range:1,window_closed:1,head_collection_changed:1};
+const REP_REJECT={person_two_branches:1,data:1,branch:1,forbidden:1,date_range:1,window_closed:1,head_collection_changed:1,collection_mismatch:1};
 const REP_KEEP={forbidden:1,date_range:1,window_closed:1};
 let repNoL34=false; // функции ev_report_conflicts нет (L34 SQL не применён) — больше не спрашиваем
 function repDraftKey(it){return it.dk||('ev_draft2:'+(S.person?S.person.id:0)+':'+it.branch+':'+it.date)}
@@ -305,11 +310,13 @@ async function repRejectText(it,res){
     case'branch':return'Филиал не найден или закрыт. Напишите руководителю.';
     case'data':return'Сервер не смог прочитать отчёт. Проверьте поля и отправьте снова.';
     case'head_collection_changed':return'Инкассация руководителя обновилась. Вернитесь к отчёту, дождитесь обновления суммы и проверьте остаток кассы.';
+    case'collection_mismatch':return(res.message||'Инкассация в расходах не совпала с передачами')+'. Вернитесь к отчёту: список передач обновится.'; /* 2.0.55 П-3 */
   }
   return 'Сервер не принял отчёт ('+res.error+').';
 }
 async function repReject(it,res){
   const text=it.yesterdayActor&&res.error==='handover_required'?yesterdayCashMessage:await repRejectText(it,res);
+  if(res.error==='collection_mismatch'&&typeof P3!=='undefined')P3.mismatch=String(res.message||'Инкассация в расходах не совпала с передачами'); /* показ у расходов */
   const k=repDraftKey(it),d=LS.get(k),form=repFormOf(it);
   /* черновик один: копию отправленного делаем обычным черновиком; новую правку (без пометки sent) не трогаем */
   if(!d||d.sent===it.uid)LS.set(k,{ts:Date.now(),form});
@@ -450,6 +457,7 @@ function pickupInReport(){
   return {show,headAmount,adminAmount,sameTransfer,included};
 }
 function fillPickupInReport(){
+  if(typeof p3Fill==='function'&&p3Fill())return; /* 2.0.55 П-3: день П-3 — строки по передачам */
   if(!S.form||S.ctxOffline||S.nosub||S.roHead||!canReport())return;
   if(S.transit?.head_safe===true&&S.transit.branch===S.branch&&S.transit.date===S.date){
     const {safeAmount,adminAmount,sameTransfer}=transitAmounts();
@@ -489,6 +497,7 @@ function fillPickupInReport(){
 /* 2.0.48: администратор записал «Отдал инкассацию», а Михаил не записывал «Забрал» — сумма сама встаёт в расходы «Инкассация МР».
    Строку не трогаем, если сумма уже вписана; пустую строку «Инкассация МР» заполняем. Сданный отчёт без черновика не меняем. */
 function fillAdminHandoffInReport(){
+  if(typeof p3DayHere==='function'&&p3DayHere())return true; /* 2.0.55: в день П-3 прежняя автостроку не ставим */
   const {adminAmount,headAmount}=transitAmounts();
   if(!(adminAmount>0)||headAmount>0)return false;
   if(S.view!=='form'||S.nosub||S.roHead||S.headFix||!canReport()||(isHead()&&!S.subAdmin))return true;
@@ -608,6 +617,8 @@ function viewForm(){
     if(gap)h+='<div class="chk warn"><i>!</i><div>В системе нет отчёта за '+ruDate(yd)+(c.prev.date<addDays(S.date,-2)?' и предыдущие дни до '+ruDate(c.prev.date):'')+'. Остаток взят из последнего сданного — за '+ruDate(c.prev.date)+'. Сверьте с реальной кассой; если отчёт за пропущенный день ещё не сдан — сдайте его.</div></div>';
   }else if(op.mode==='manual'&&!S.ctxOffline)h+='<p class="hint">Утренний приём кассы недоступен или предыдущего отчёта нет — впишите начало смены по факту.</p>';
   h+='<h3>Расходы'+hbtn('exp')+'</h3>';
+  const p3Cash=typeof p3CashHtml==='function'?p3CashHtml():null; /* 2.0.55 П-3: день П-3 — плашки по передачам */
+  if(p3Cash!=null)h+=p3Cash;else{
   const tx=transitExpected();
   const txActive=activeAdminTransit(),pickup=pickupInReport(),lockedPickup=f.expenses.some(e=>e.head_pickup===true);
   h+='<div class="sum"><span>Передано в инкассацию сегодня</span><b>'+money(tx)+'</b></div>';
@@ -619,13 +630,16 @@ function viewForm(){
   h+='<div id="transit-check" class="chk wait"></div>';
   h+=reportCashActivity();
   if(!S.roHead)h+='<button class="btn sec small" data-act="transitgive">'+(txActive?'Инкассация записана · Исправить':pickup.show?'Отдал другую инкассацию':'Отдал инкассацию')+'</button>';
+  if(typeof p3WaitHtml==='function')h+=p3WaitHtml();
+  }
   f.expenses.forEach((e,i)=>{
+    if(e.transfer_id!=null&&typeof p3LineHtml==='function'){h+=p3LineHtml(e);return} /* строка передачи — всегда плашка, без поля ввода */
     if(e.head_pickup===true){
       h+='<div id="report-pickup" class="chk ok"><i>✓</i><div><b>Инкассация МР — '+money(N(e.amount))+' (забрал Михаил)</b><br><small>Сумма учтена в кассе. Другую инкассацию добавьте отдельным расходом.</small></div></div>';
       return;
     }
     h+='<div class="person"><label class="f"><span>Статья</span><select data-p="expenses.'+i+'.article"><option value="">— выберите —</option>'+
-      c.articles.map(a=>'<option'+(e.article===a.title?' selected':'')+'>'+esc(a.title)+'</option>').join('')+'</select></label>'+
+      c.articles.filter(a=>p3Cash==null||a.title!==MR_EXPENSE||e.article===MR_EXPENSE).map(a=>'<option'+(e.article===a.title?' selected':'')+'>'+esc(a.title)+'</option>').join('')+'</select></label>'+
       (isRet(e.article)?'<div class="f"><span>Как вернули деньги клиенту'+hbtn('retm')+'</span><div class="tiles"><button type="button" class="tile'+(e.method==='cash'?' on':'')+'" data-act="expm" data-i="'+i+'" data-m="cash">Наличными из кассы</button><button type="button" class="tile'+(e.method==='noncash'?' on':'')+'" data-act="expm" data-i="'+i+'" data-m="noncash">Безналично (карта, перевод)</button></div></div>':'')+
       nfield('expenses.'+i+'.amount','Сумма, ₽',e.amount)+
       '<label class="f"><span>'+(e.article==='Другое'?'Комментарий: на что потрачено (обязательно)':'Комментарий (необязательно)')+'</span><input data-p="expenses.'+i+'.comment" value="'+esc(e.comment)+'"></label>'+

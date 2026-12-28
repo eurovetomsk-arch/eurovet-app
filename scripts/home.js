@@ -192,8 +192,8 @@ function showHomeBranches(){
 function viewBranch(){
   loadVacOverview();
   if(isCC()&&!isHead())loadCCToday();
-  if(isHead()){loadDayStatus();if(S.mr==null&&S.lv==null)loadMr();if(!S.revStatus||Date.now()-(S.revStatusAt||0)>60000)loadRevStatus()}else{loadHomeWho();loadYesterday()}
-  let h='<section class="ui2-home-screen"><div class="ui2-greeting"><small>'+esc(stageRole(S.person))+'</small><h1>'+esc(stageGreeting(S.person))+'</h1></div>'+(isHead()?headDayLineHtml()+headTodayHtml():(yrepHtml()+(isAdminCC()?bothTodayHtml():homeTodayHtml())))+vacReminderHtml()+homeSectionsHtml();
+  if(isHead()){loadDayStatus();if(typeof p3LoadOpen==='function')p3LoadOpen();if(S.mr==null&&S.lv==null)loadMr();if(!S.revStatus||Date.now()-(S.revStatusAt||0)>60000)loadRevStatus()}else{loadHomeWho();loadYesterday()}
+  let h='<section class="ui2-home-screen"><div class="ui2-greeting"><small>'+esc(stageRole(S.person))+'</small><h1>'+esc(stageGreeting(S.person))+'</h1></div>'+(isHead()?headDayLineHtml()+'<div class="p3box">'+(typeof p3TileHtml==='function'?p3TileHtml():'')+'</div>'+headTodayHtml():(yrepHtml()+(isAdminCC()?bothTodayHtml():homeTodayHtml())))+vacReminderHtml()+homeSectionsHtml();
   if(isHead())h+='<div class="mrbox">'+mrHtml0()+lvHtml()+'</div>'; /* ждущие подтверждения инкассации и отпуска — только если есть */
   if(S.queue.length)h+='<div class="card quiet"><p class="hint">Не отправлено отчётов: '+S.queue.length+'. Нажмите «'+(S.online?'онлайн':'нет связи')+'» вверху.</p></div>';
   return h+'</section>';

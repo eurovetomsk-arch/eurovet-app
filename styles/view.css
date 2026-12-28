@@ -310,3 +310,15 @@ button.sch-d.sel{outline:3px solid var(--acc);outline-offset:1px}
 /* 2.0.39: жёлтые карточки — обычная операция, красные — нужен разбор */
 .chk.warn.flagy,body.ui2 .chk.warn.flagy{background:#FDF3D0;color:#6B4E00}.flv{display:block;font-weight:700;margin-bottom:2px}.flv-r{color:var(--bad)}.flv-y{color:#8A6500}
 @media (prefers-color-scheme:dark){.chk.warn.flagy,body.ui2 .chk.warn.flagy{background:#3A3115;color:#F2D58A}.flv-y{color:#F2D58A}}
+/* 2.0.55 П-3: плитка руководителя «Ждёт подтверждения» — 24 ч жёлтая, 48 ч красная и мигает */
+.p3box:empty{display:none}
+.p3box{margin:0 0 12px}
+body.ui2 .p3box .p3-tile{width:100%;min-height:92px}
+body.ui2 .p3box .p3-tile .ic{font-size:30px;font-weight:800}
+body.ui2 .p3box .p3-tile.p3-yellow{background:rgba(242,184,48,.22);border-color:rgba(242,184,48,.75)}
+body.ui2 .p3box .p3-tile.p3-red,body.ui2 .p3box .p3-tile.p3-short{background:rgba(214,69,65,.62);border-color:rgba(255,140,130,.95)}
+body.ui2 .p3box .p3-tile.p3-red{animation:p3blink 1.2s ease-in-out infinite}
+.p3-blink{animation:p3blink 1.2s ease-in-out infinite}
+@keyframes p3blink{0%,100%{opacity:1}50%{opacity:.7}}
+@media (prefers-reduced-motion:reduce){body.ui2 .p3box .p3-tile.p3-red,.p3-blink{animation:none}}
+.p3-card .chips{display:flex;flex-wrap:wrap;gap:6px}
