@@ -87,6 +87,8 @@ function render(){
   else if(S.view==='an')html=analyticsHtml();
   else if(S.view==='card')html=cardHtml();
   else if(S.view==='price')html=(typeof priceHtml==='function')?priceHtml():'';
+  /* 2.0.57: номер версии мелко внизу главной, входа и «Моих начислений» — видно всем */
+  if(['branch','login','work'].includes(S.view))html+='<p class="app-ver" style="text-align:center;font-size:11px;opacity:.5;margin:16px 0 96px">Версия '+esc(CFG.appVer)+'</p>';
   stableHtml(app,html,true);
   if(S.view==='price'&&typeof pricePaint==='function')pricePaint();
   syncPayMoneyRulesTop();
