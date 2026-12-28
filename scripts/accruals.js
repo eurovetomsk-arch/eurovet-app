@@ -643,7 +643,7 @@ function payHtml(){
   const pers=payPeriods(today),lastP=pers.length-1;
   const chips=pers.slice().reverse().slice(0,8).map((q,i)=>chip(i===0?'Этот период':i===1?'Прошлый период':ruDate(q[0]).slice(0,5)+' — '+ruDate(q[1]).slice(0,5),q[0],q[1])).join('');
   const moneyRules=payMoneyRulesTopHtml();
-  if(S.pplMode&&uiNew())return (moneyRules?'<h1 class="screen-title">Зарплата</h1>'+moneyRules:'')+pplHtml();
+  if(S.pplMode&&uiNew())return (moneyRules?'<h1 class="screen-title">Зарплата</h1>'+moneyRules:'')+payEndHtml(f,t,mu)+pplHtml();
   const pi=pers.findIndex(q=>q[0]===f&&q[1]===t),prev=pi>0?pers[pi-1]:null,next=pi>=0&&pi<lastP?pers[pi+1]:null;
   const newPayHead=uiNew()&&!S.paySafe&&!mu
     ?'<h1 class="screen-title">Зарплата за '+perLabel(f,t).replace(/\s+\d{4}$/,'')+'</h1><div class="pay-period-switch"><button class="btn sec small" data-act="payper"'+(prev?' data-from="'+prev[0]+'" data-to="'+prev[1]+'"':' disabled')+'>‹ прошлый</button><span aria-hidden="true">|</span><button class="btn sec small" data-act="payper"'+(next?' data-from="'+next[0]+'" data-to="'+next[1]+'"':' disabled')+'>следующий ›</button></div>'
