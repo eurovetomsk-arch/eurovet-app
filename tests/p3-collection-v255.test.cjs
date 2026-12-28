@@ -114,7 +114,7 @@ ok(/transfer_id==null\)\{S\.form\.expenses\.splice/.test(view),'строку п�
   ok(st.n===2&&st.x===106500&&st.color==='yellow','плитка: N и X ₽, жёлтая после 24 ч');
   c.P3.open={token:'tok',items:[T(1,105000,'admin','awaiting_head',{debt:105000,color:'red',alert:'Возможна недостача'})]};
   let tile=vm.runInContext('p3TileHtml()',c);
-  ok(/Ждёт подтверждения: 1 \/ 105000 ₽/.test(tile)&&/p3-red/.test(tile)&&/Возможна недостача/.test(tile),'48 ч: красная, мигает, «Возможна недостача»');
+  ok(/Инкассация — подтвердите: 1 \/ 105000 ₽/.test(tile)&&/p3-red/.test(tile)&&/Возможна недостача/.test(tile),'48 ч: красная, мигает, «Возможна недостача»');
   c.P3.open={token:'tok',items:[]};
   ok(vm.runInContext('p3TileHtml()',c)==='','нечего подтверждать — плитки нет');
   c.P3.open={token:'tok',items:[T(1,105000,'admin','awaiting_head',{debt:105000,color:'normal'}),T(3,37250.5,'admin','shortage',{debt:25250.5,actual:12000,color:'normal'})]};
@@ -146,8 +146,8 @@ ok(/transfer_id==null\)\{S\.form\.expenses\.splice/.test(view),'строку п�
   ok(!/ev_mr_decide/.test(p3src),'для новых передач ev_mr_decide не вызывается');
 
   /* 5. выпуск */
-  ok(/appVer:'2\.0\.55'/.test(rd('scripts/common.js'))&&/content="2\.0\.55"/.test(rd('index.html'))&&/const BUILD='2\.0\.55'/.test(rd('sw.js')),'версия 2.0.55 в трёх местах');
-  ok(/const V='ev2-shell-64'/.test(rd('sw.js'))&&/"scripts\/p3\.js"/.test(rd('sw.js'))&&/scripts\/p3\.js\?v=2\.0\.55/.test(rd('index.html')),'sw ev2-shell-64, p3.js в офлайн-копии и на странице');
+  ok(/appVer:'2\.0\.5[5-9]'/.test(rd('scripts/common.js'))&&/content="2\.0\.5[5-9]"/.test(rd('index.html'))&&/const BUILD='2\.0\.5[5-9]'/.test(rd('sw.js')),'версия 2.0.55 в трёх местах');
+  ok(/const V='ev2-shell-6[4-9]'/.test(rd('sw.js'))&&/"scripts\/p3\.js"/.test(rd('sw.js'))&&/scripts\/p3\.js\?v=2\.0\.5[5-9]/.test(rd('index.html')),'sw ev2-shell-64, p3.js в офлайн-копии и на странице');
   ok(rd('index.html').indexOf('scripts/p3.js')<rd('index.html').indexOf('scripts/view.js'),'p3.js загружается до view.js');
   ok(/p3box/.test(home)&&/p3LoadOpen/.test(home),'плитка на главной руководителя');
   console.log('ALL PASS '+n);

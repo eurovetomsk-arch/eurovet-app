@@ -272,17 +272,17 @@ function p3TileHtml(){
   const o=P3.open;if(!isHead()||!o||o.token!==S.token||!o.items.length)return '';
   const st=p3TileState(o.items);
   const sub=st.color==='red'?'Возможна недостача':st.short>0?'Недостача '+p3Money(st.short):'Инкассации с филиалов';
-  return '<button type="button" class="glass ui2-role-tile wide p3-tile p3-'+st.color+(st.short>0?' p3-short':'')+'" data-act="p3list"><span class="ic">₽</span><span><span class="t">Ждёт подтверждения: '+st.n+' / '+p3Money(st.x)+'</span><span class="sub">'+esc(sub)+'</span></span></button>';
+  return '<button type="button" class="glass ui2-role-tile wide p3-tile p3-'+st.color+(st.short>0?' p3-short':'')+'" data-act="p3list"><span class="ic">₽</span><span><span class="t">Инкассация — подтвердите: '+st.n+' / '+p3Money(st.x)+'</span><span class="sub">'+esc(sub)+'</span></span></button>';
 }
 function p3Paint(){
   document.querySelectorAll('.p3box').forEach(el=>{el.innerHTML=p3TileHtml()});
   if(S.p3List&&$('#p3list'))p3ListOpen();
 }
-const P3_ST={awaiting_head:'Ждёт вашего подтверждения',awaiting_admin:'Ждёт подтверждения администратора',shortage:'Недостача — нужно решение'};
+const P3_ST={awaiting_head:'Вам передали наличные. Получили?',awaiting_admin:'Ждёт подтверждения администратора',shortage:'Недостача — нужно решение'};
 function p3CardHtml(t){
   const id=t.transfer_id!=null?t.transfer_id:t.id,cls=t.status==='shortage'||t.color==='red'?'bad':t.color==='yellow'?'warn':'ok';
-  let h='<div class="chk '+cls+(t.color==='red'?' p3-blink':'')+' p3-card" data-tid="'+esc(id)+'"><i>'+(cls==='ok'?'…':'!')+'</i><div><b>'+esc(p3Br(t.branch))+' · '+p3Money(t.amount)+'</b><br>'
-    +'<small>'+esc(t.source==='head'?'Вы забрали':'Отдал(а) '+(t.author||'администратор'))+' · '+esc(ruDate(String(t.date)))+(t.created_at?' · '+esc(p3Hm(t.created_at)):'')+(t.age_hours!=null?' · '+Math.floor(Number(t.age_hours))+' ч':'')+'</small><br>'
+  let h='<div class="chk '+cls+(t.color==='red'?' p3-blink':'')+' p3-card" data-tid="'+esc(id)+'"><i>'+(cls==='ok'?'…':'!')+'</i><div><b>Инкассация · '+esc(p3Br(t.branch))+' · '+p3Money(t.amount)+'</b><br>'
+    +'<small>'+esc(t.source==='head'?'Вы забрали':'Отдал(а) вам: '+(t.author||'администратор'))+' · '+esc(ruDate(String(t.date)))+(t.created_at?' · '+esc(p3Hm(t.created_at)):'')+(t.age_hours!=null?' · '+Math.floor(Number(t.age_hours))+' ч':'')+'</small><br>'
     +'<b>'+esc(P3_ST[t.status]||t.status||'')+'</b>'+(t.alert&&t.status!=='shortage'?' · <b>'+esc(t.alert)+'</b>':'');
   if(t.status==='shortage')h+='<br><small>Записано '+p3Money(t.amount)+', получено '+p3Money(t.actual||0)+', не хватает '+p3Money(t.debt)+'</small>';
   if(t.status==='awaiting_head')h+='<div class="chips" style="margin-top:8px"><button type="button" class="btn small" data-act="p3do" data-k="received" data-id="'+esc(id)+'">Получил</button>'
@@ -296,7 +296,7 @@ function p3CardHtml(t){
 function p3ListOpen(){
   const o=P3.open;S.p3List=true;
   const items=o&&o.token===S.token?o.items:[];
-  overlay('<div id="p3list"><h2>Ждёт подтверждения</h2>'+(items.length?'<p class="hint">Удержаний из зарплаты нет. Решение по недостаче — только здесь.</p>'+items.map(p3CardHtml).join(''):'<p class="hint">Всё подтверждено.</p>')
+  overlay('<div id="p3list"><h2>Инкассация: подтвердите получение</h2>'+(items.length?'<p class="hint">Деньги у вас — нажмите «Получил». Не получали — «Не получал». Удержаний из зарплаты нет.</p>'+items.map(p3CardHtml).join(''):'<p class="hint">Всё подтверждено.</p>')
     +'<button type="button" class="btn sec" style="margin-top:8px" data-act="p3listclose">Закрыть</button></div>');
 }
 const p3Find=id=>((P3.open&&P3.open.items)||[]).find(t=>String(t.transfer_id!=null?t.transfer_id:t.id)===String(id));
