@@ -688,6 +688,9 @@ document.addEventListener('click',async e=>{
     case'paycard':payCard(d.id);break;
     case'payaddform':payAddForm(d.id);break;
     case'payaddgo':doPayAdd(d.id);break;
+    case'perendform':payEndForm();break;
+    case'perendgo':payEndGo(false);break;
+    case'perendstd':payEndGo(true);break;
     case'safeadd':doSafeAdd();break;
     case'transitgive':transitGiveForm();break;
     case'transitfix':transitFixForm();break;

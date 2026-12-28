@@ -1,7 +1,45 @@
 'use strict';
 /* ====== Зарплата: только руководитель (ставки приходят с сервера и в код страницы не зашиты) ====== */
-const perStart=d=>d.slice(0,8)+(Number(d.slice(8,10))<=15?'01':'16');
-const perEnd=d=>Number(d.slice(8,10))<=15?d.slice(0,8)+'15':new Date(Date.UTC(Number(d.slice(0,4)),Number(d.slice(5,7)),0)).toISOString().slice(0,10);
+/* 2.0.52 П-2: периоды выплаты по календарю сервера (ev_payroll_periods / ev_my_work). Нет календаря — обычные половины 1–15 и 16–конец. */
+const halfStart=d=>d.slice(0,8)+(Number(d.slice(8,10))<=15?'01':'16');
+const halfEnd=d=>Number(d.slice(8,10))<=15?d.slice(0,8)+'15':new Date(Date.UTC(Number(d.slice(0,4)),Number(d.slice(5,7)),0)).toISOString().slice(0,10);
+const payDay=(iso,n)=>{const p=iso.split('-').map(Number);return new Date(Date.UTC(p[0],p[1]-1,p[2]+n)).toISOString().slice(0,10)};
+let PAYCAL=(()=>{try{const a=JSON.parse(localStorage.getItem('ev_paycal')||'null');return Array.isArray(a)&&a.length&&a.every(x=>Array.isArray(x)&&x.length===2&&/^\d{4}-\d\d-\d\d$/.test(x[0])&&/^\d{4}-\d\d-\d\d$/.test(x[1]))?a:null}catch(e){return null}})();
+function payCalSet(list){
+  if(!Array.isArray(list))return false;
+  const re=/^\d{4}-\d\d-\d\d$/;
+  const a=list.map(p=>[String((p&&p.from)||'').slice(0,10),String((p&&p.to)||'').slice(0,10)]).filter(x=>re.test(x[0])&&re.test(x[1])&&x[0]<=x[1]).sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:0);
+  if(!a.length)return false;
+  for(let i=1;i<a.length;i++)if(a[i][0]!==payDay(a[i-1][1],1))return false;
+  const changed=JSON.stringify(a)!==JSON.stringify(PAYCAL);
+  PAYCAL=a;try{localStorage.setItem('ev_paycal',JSON.stringify(a))}catch(e){}
+  return changed;
+}
+function payCalClear(){const had=!!PAYCAL;PAYCAL=null;try{localStorage.removeItem('ev_paycal')}catch(e){}return had}
+function payCalFind(d){
+  const a=PAYCAL;if(!a||!d||d<a[0][0])return null;
+  for(const p of a)if(d>=p[0]&&d<=p[1])return p;
+  /* после известного календаря — то же правило, что на сервере (ev__payroll_calendar) */
+  let f=a[a.length-1][0],t=a[a.length-1][1];
+  for(let i=0;i<400;i++){
+    const ord=halfEnd(f),nt=halfEnd(payDay(t>ord?t:ord,1));
+    f=payDay(t,1);t=nt;
+    if(d>=f&&d<=t)return[f,t];
+  }
+  return null;
+}
+const perStart=d=>{const p=payCalFind(d);return p?p[0]:halfStart(d)};
+const perEnd=d=>{const p=payCalFind(d);return p?p[1]:halfEnd(d)};
+async function payCalLoad(force){
+  if(!S.token||!isHead())return false;
+  if(!force&&S.payCalAt&&Date.now()-S.payCalAt<60000)return false;
+  S.payCalAt=Date.now();
+  try{
+    const r=await rpc('ev_payroll_periods',{p_token:S.token,p_from:'2026-10-16',p_to:payDay(omskToday(),62)},12000);
+    if(r&&r.ok){S.payCalSrv=true;S.payNext=r.next_from?String(r.next_from).slice(0,10):null;return payCalSet(r.periods)}
+  }catch(e){if(e&&e.http){S.payCalSrv=false;S.payNext=null;return payCalClear()}}
+  return false;
+}
 const SAL_ERR={session:'Сессия закончилась, войдите заново',forbidden:'Нет доступа',period:'Период указан неверно (не больше 46 дней)',rates:'Не найдены ставки в базе'};
 const SAL_KIND={taxi:'Такси',manual:'Доплата',other:'Вычет',recurring:'Постоянная доплата'};
 const SAL_ROLE={assistant_clinical:'клинический ассистент',assistant_tech:'технический ассистент',admin:'администратор',callcenter:'оператор колл-центра',doctor:'врач',courier:'курьер'};
@@ -57,6 +95,7 @@ async function copyPay(){
 }
 async function showSalary(from,to){
   const today=omskToday();
+  await payCalLoad();
   if(!from){from=perStart(today);to=today}
   S.salFrom=from;S.salTo=to;if(!S.salTab)S.salTab='sum';
   closeOv();S.view='sal';S.sal=null;S.salErr=null;S.salLoad=true;paint();
@@ -265,13 +304,17 @@ function admDaysHtml(r){
 /* ====== Моя работа (врач/курьер, с 1.46): вал по дням и начисления по периодам; ev_my_work по токену ====== */
 const WK_ERR={session:'Сессия закончилась, войдите заново',forbidden:'Нет доступа',period:'Период указан неверно'};
 async function showWork(from,to){
-  const today=omskToday();
+  const today=omskToday(),auto=!from;
   if(!from){from=perStart(today);to=perEnd(today)}
   S.wkFrom=from;S.wkTo=to;closeOv();S.view='work';S.work=null;S.wkErr=null;paint();window.scrollTo(0,0);loadPayouts();
   try{
     const r=await rpc('ev_my_work',{p_token:S.token,p_from:from,p_to:to},12000);
     if(S.wkFrom!==from||S.wkTo!==to)return;
     if(r&&r.error==='session'){S.token=null;S.work=null;S.wkAdm=null;S.wkHist=false;S.wkHistData=null;S.pay=null;LS.del('ev_token');S.view='login';toast('Сессия закончилась. Войдите заново.');render();loadLoginList().then(render);return}
+    if(r&&r.ok&&Array.isArray(r.periods)&&r.periods.length&&r.periods[0]&&('custom' in r.periods[0])){
+      payCalSet(r.periods);
+      if(auto&&(perStart(today)!==from||perEnd(today)!==to)){showWork();return}
+    }
     if(!r||!r.ok)S.wkErr=WK_ERR[r&&r.error]||'Не удалось загрузить';else{S.work=r;S.wkAdm=null;if(r.own&&r.own.admin){const f0=from,t0=to;rpc('ev_my_salary',{p_token:S.token,p_from:f0,p_to:t0},12000).then(x=>{if(x&&x.ok&&S.wkFrom===f0&&S.wkTo===t0){S.wkAdm=x;if(S.view==='work')paint()}}).catch(()=>{})}}
   }catch(e){if(S.wkFrom!==from||S.wkTo!==to)return;S.wkErr=e.net?'Нет связи.':'Ошибка сервера.'}
   if(S.view==='work')paint();
@@ -320,28 +363,38 @@ function monthCardsHtml(){
   const d=S.wkHistData;
   if(!d){if(!S.wkHistErr&&!S.wkHistBusy){S.wkHistBusy=true;loadHist().finally(()=>{S.wkHistBusy=false;if(S.view==='work'&&!S.wkHist)paint()})}return ''}
   const M=['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'],g=new Map();
-  (d.periods||[]).forEach(p=>{const k=String(p.from).slice(0,7);if(!g.has(k))g.set(k,[]);g.get(k).push(p)});
+  /* 2.0.52 П-2: месяц — по дате конца периода; периоды не по половинам показываются своими датами */
+  (d.periods||[]).forEach(p=>{const k=String(p.to||p.from).slice(0,7);if(!g.has(k))g.set(k,[]);g.get(k).push(p)});
   const keys=[...g.keys()].sort().reverse().slice(0,2);
   if(!keys.length)return '';
   let h='';
+  const paidSet=new Set(((S.payouts&&S.payouts.periods)||[]).map(x=>String(x.from)));
+  const st=p=>!p?['ещё не начался','']:paidSet.has(String(p.from))?['✓ выплачено',' ok']:p.closed?['к выплате',' due']:['идёт период',''];
+  const half2=(p,lab)=>{const z=st(p);return '<div class="mhalf'+z[1]+'"><div class="mh-l">'+lab+'</div><div class="mh-v">'+(p?money(Number(p.total||0)):'—')+'</div><div class="mh-s">'+z[0]+'</div></div>'};
   keys.forEach(k=>{
     const ps=g.get(k).slice().sort((a,b)=>String(a.from).localeCompare(String(b.from)));
     const y=Number(k.slice(0,4)),m=Number(k.slice(5)),last=new Date(Date.UTC(y,m,0)).getUTCDate();
-    const half=(a,b)=>ps.find(p=>Number(String(p.from).slice(8))===a);
-    const p1=half(1),p2=half(16),tot=ps.reduce((q,p)=>q+Number(p.total||0),0);
-    const paidSet=new Set(((S.payouts&&S.payouts.periods)||[]).map(x=>String(x.from)));
-    const done=!!(p1&&p1.closed&&p2&&p2.closed);
-    const st=p=>!p?['ещё не начался','']:paidSet.has(String(p.from))?['✓ выплачено',' ok']:p.closed?['к выплате',' due']:['идёт период',''];
-    const row=(p,lab)=>{const z=st(p);return '<div class="srow"><span>'+lab+'</span><span><b>'+(p?money(Number(p.total||0)):'—')+'</b> <small class="mst'+z[1]+'">'+z[0]+'</small></span></div>'};
     const mn=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][m-1];
-    const half2=(p,lab)=>{const z=st(p);return '<div class="mhalf'+z[1]+'"><div class="mh-l">'+lab+'</div><div class="mh-v">'+(p?money(Number(p.total||0)):'—')+'</div><div class="mh-s">'+z[0]+'</div></div>'};
+    const tot=ps.reduce((q,p)=>q+Number(p.total||0),0);
+    const std=ps.every(p=>{const f=String(p.from).slice(0,10),t=String(p.to||'').slice(0,10);return f.slice(0,7)===k&&f===halfStart(f)&&t===halfEnd(f)});
+    let cells,done;
+    if(std){
+      const half=a=>ps.find(p=>Number(String(p.from).slice(8,10))===a);
+      const p1=half(1),p2=half(16);done=!!(p1&&p1.closed&&p2&&p2.closed);
+      cells=half2(p1,'1–15 '+mn)+half2(p2,'16–'+last+' '+mn);
+    }else{
+      done=ps.every(p=>p.closed)&&String(ps[ps.length-1].to||'').slice(0,10)===k+'-'+String(last).padStart(2,'0');
+      cells=ps.map(p=>half2(p,perLabel(String(p.from).slice(0,10),String(p.to).slice(0,10)).replace(/\s+\d{4}$/,''))).join('');
+    }
     h+='<div class="card month-card"><div class="mc-title">'+M[m-1][0].toUpperCase()+M[m-1].slice(1)+' '+y+'</div>'
-      +'<div class="mc-halves">'+half2(p1,'1–15 '+mn)+half2(p2,'16–'+last+' '+mn)+'</div>'
+      +'<div class="mc-halves">'+cells+'</div>'
       +'<div class="mc-total"><span>'+(done?'Итого за месяц':'Пока за месяц')+'</span><b>'+money(tot)+'</b></div></div>';
   });
   return h;
 }
-function perLabel(f,t){const M=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'],d=new Date(f+'T00:00:00Z');return Number(f.slice(8))+'–'+Number(t.slice(8))+' '+M[d.getUTCMonth()]+' '+d.getUTCFullYear()}
+function perLabel(f,t){const M=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'],mf=Number(f.slice(5,7))-1,mt=Number(t.slice(5,7))-1;
+  if(f.slice(0,7)===t.slice(0,7))return Number(f.slice(8))+'–'+Number(t.slice(8))+' '+M[mf]+' '+f.slice(0,4);
+  return Number(f.slice(8))+' '+M[mf]+(f.slice(0,4)!==t.slice(0,4)?' '+f.slice(0,4):'')+' – '+Number(t.slice(8))+' '+M[mt]+' '+t.slice(0,4)}
 function workHtml(){
   const today=omskToday(),cs=perStart(today),f=S.wkFrom||cs,t=S.wkTo||perEnd(cs),r=S.work;
   const canPrev=f>PAY_START,canNext=f<cs,isCur=f===cs;
@@ -422,6 +475,8 @@ function payrollDefaultPeriod(today,periods){
 }
 async function showPay(from,to){
   const today=omskToday();
+  await payCalLoad();
+  if(from&&!S.payMulti&&payCalFind(from)&&(perStart(from)!==from||perEnd(from)!==to)){to=perEnd(from);from=perStart(from)}
   if(!from){
     try{
       const b=await rpc('ev_mu_batches',{p_token:S.token},15000);
@@ -593,7 +648,7 @@ function payHtml(){
   const newPayHead=uiNew()&&!S.paySafe&&!mu
     ?'<h1 class="screen-title">Зарплата за '+perLabel(f,t).replace(/\s+\d{4}$/,'')+'</h1><div class="pay-period-switch"><button class="btn sec small" data-act="payper"'+(prev?' data-from="'+prev[0]+'" data-to="'+prev[1]+'"':' disabled')+'>‹ прошлый</button><span aria-hidden="true">|</span><button class="btn sec small" data-act="payper"'+(next?' data-from="'+next[0]+'" data-to="'+next[1]+'"':' disabled')+'>следующий ›</button></div>'
     :'';
-  let h=moneyRules+(isHead()&&uiNew()&&!S.paySafe&&!mu?'<div class="card">'+pplSwitchHtml('pay')+'</div>':'')+newPayHead+'<div class="card">'+(uiNew()?'':'<button class="btn sec small" data-act="go" data-v="branch" style="margin:0 0 10px">← На главную</button>')+(newPayHead?'':'<h2>'+(S.paySafe&&uiNew()?'Сейф':uiNew()?'Зарплата':'Ведомость')+'</h2>')+(newPayHead?'':'<div class="chips">'+chips+'</div>')+'<div class="chips"><button class="chip'+((mu||S.payDates)?' on':'')+'" data-act="paydates">'+(newPayHead?'Другой период ▾':'Даты ▾')+'</button></div>'
+  let h=moneyRules+(isHead()&&uiNew()&&!S.paySafe&&!mu?'<div class="card">'+pplSwitchHtml('pay')+'</div>':'')+newPayHead+payEndHtml(f,t,mu)+'<div class="card">'+(uiNew()?'':'<button class="btn sec small" data-act="go" data-v="branch" style="margin:0 0 10px">← На главную</button>')+(newPayHead?'':'<h2>'+(S.paySafe&&uiNew()?'Сейф':uiNew()?'Зарплата':'Ведомость')+'</h2>')+(newPayHead?'':'<div class="chips">'+chips+'</div>')+'<div class="chips"><button class="chip'+((mu||S.payDates)?' on':'')+'" data-act="paydates">'+(newPayHead?'Другой период ▾':'Даты ▾')+'</button></div>'
     +(S.payDates?'<div style="display:flex;gap:8px;align-items:flex-end;margin:6px 0"><label class="f" style="flex:1;min-width:0;margin:0"><span>С</span><input id="pdf" type="date" min="'+PAY_START+'" value="'+esc(f)+'"></label><label class="f" style="flex:1;min-width:0;margin:0"><span>По</span><input id="pdt" type="date" min="'+PAY_START+'" value="'+esc(t)+'"></label><button class="btn small" data-act="paydatesgo">Показать</button></div>':'')
     +(newPayHead&&!S.payDates&&!mu?'':'<p class="hint" style="margin:6px 0">'+ruDate(f)+' — '+ruDate(t))+(newPayHead&&!S.payDates&&!mu?'':'')+(mu?' · несколько периодов, только просмотр: «Рассчитан», выплаты и авансы вносятся по одному периоду':'')+(newPayHead&&!S.payDates&&!mu?'':'</p>')+(ps<PAY_START&&pers.length<2?'<p class="hint" style="margin:0">Учёт в приложении идёт с 16.10.2026; прошлый период появится после 1.11.</p>':'')+'</div>';
   if(S.paySafe&&uiNew())return h+safeBody();
@@ -741,6 +796,37 @@ async function loadPplShifts(from,to){
     if(S.pplShKey!==key)return;S.pplSh={sal:(sal&&sal.ok)?sal:null,rev:(rev&&rev.ok)?rev:null};
   }catch(e){if(S.pplShKey!==key)return;S.pplSh={sal:null,rev:null,err:true}}
   if(S.view==='pay'&&S.pplMode)paint();
+}
+/* 2.0.52 П-2: руководитель меняет конец первого нерассчитанного периода (сервер ev_payroll_period_set) */
+const PER_ERR={period:'Дата должна быть не раньше начала периода и не дальше 45 дней от него.',period_locked:'В этом периоде уже есть выплаты, расчёт или файл врачей — конец менять нельзя.',subsequent_period:'Дальше уже есть изменённый период. Сначала верните его.',overlap:'Периоды пересекаются. Обновите экран.',gap:'Календарь периодов не найден. Обновите экран.',forbidden:'Нет доступа',session:'Сессия закончилась, войдите заново'};
+function payEndHtml(f,t,mu){
+  if(!S.payCalSrv||mu||!S.payNext||f!==S.payNext||S.paySafe)return '';
+  const std=t===halfEnd(f);
+  return '<div class="card"><div class="srow"><span>Плачу по<br><small style="color:var(--mute)">'+(std?'обычный период':'период изменён')+'</small></span><b>'+ruDate(t)+'</b></div>'
+    +'<button class="btn sec small" data-act="perendform" style="margin-top:6px">Изменить конец периода</button></div>';
+}
+function payEndForm(){
+  const f=S.payFrom,t=S.payTo;if(!f||f!==S.payNext)return;
+  overlay('<h2>Конец периода</h2><p class="hint">Период начинается '+ruDate(f)+'. Выберите, по какое число включительно платите. Следующий период начнётся на другой день сам. Без изменения — обычные 1–15 и 16–конец месяца.</p>'
+    +'<label class="f"><span>Плачу по</span><input id="pe_to" type="date" min="'+f+'" max="'+payDay(f,44)+'" value="'+esc(t)+'"></label>'
+    +'<button class="btn" data-act="perendgo" style="margin-top:8px">Сохранить</button>'
+    +(t!==halfEnd(f)?'<button class="btn sec" data-act="perendstd" style="margin-top:8px">Вернуть обычный: по '+ruDate(halfEnd(f))+'</button>':'')
+    +'<button class="btn sec" data-act="ovclose" style="margin-top:8px">Отмена</button>');
+}
+async function payEndGo(std){
+  if(S.payBusy)return;
+  const f=S.payFrom,v=std?halfEnd(f):(($('#pe_to')||{}).value||'');
+  if(!v){fieldError('#pe_to','Укажите дату.');return}
+  if(v<f||v>payDay(f,44)){fieldError('#pe_to',PER_ERR.period);return}
+  S.payBusy=true;
+  try{
+    const r=await rpc('ev_payroll_period_set',{p_token:S.token,p_to:v},12000);
+    if(!r||!r.ok){toast(PER_ERR[r&&r.error]||'Не удалось: '+(r&&r.error),7000);return}
+    await payCalLoad(true);closeOv();
+    toast('Период: '+ruDate(r.from)+' — '+ruDate(r.to)+'. Следующий с '+ruDate(r.next_from),6000);
+    await showPay(String(r.from).slice(0,10),String(r.to).slice(0,10));
+  }catch(e){toast(e.net?'Нет связи, ничего не сохранено':'Ошибка сервера',6000)}
+  finally{S.payBusy=false}
 }
 function nextPerLabel(to){const a=addDays(to,1);return perLabel(a,perEnd(a)).replace(/\s+\d{4}$/,'')}
 /* 2.0 §15 «Почему столько»: раскладка начисления по строкам из того же расчёта (ev_salary + ведомость) */
@@ -1622,6 +1708,7 @@ async function muSha(buf){
 }
 async function showMU(){
   if(!isHead())return;
+  await payCalLoad();
   closeOv();S.view='mu';S.mu={files:[],bank:null,people:[],idx:{},batches:null,pin:null,pinPerson:S.muPre!=null?String(S.muPre):'',busy:false,msg:null,err:null};S.muPre=null;
   paint();window.scrollTo(0,0);
   try{
@@ -1671,7 +1758,7 @@ async function muLoadVMFile(i){
   try{
     const r=await rpc('ev_mu_load_vm',{p_token:S.token,p_from:p.period[0],p_to:p.period[1],p_branch:f.branch,p_hash:f.hash,p_file:f.name.slice(0,120),p_rows:p.rows.map(x=>({person_id:x.person_id,amount:x.amount})),p_note:null},25000);
     if(r&&r.ok){f.done='Загружено: загрузка №'+r.batch+', строк '+r.rows;S.mu.msg='Начисления загружены. Ведомость и «Мои начисления» обновятся сами.'}
-    else{f.err=MU_ERR[r&&r.error]||'Не загружено'+(r&&r.error?' ('+r.error+')':'');if(r&&r.error==='session'){S.mu=null;S.token=null;LS.del('ev_token');S.view='login';render();return}}
+    else{f.err=(r&&r.message?String(r.message):'')||MU_ERR[r&&r.error]||'Не загружено'+(r&&r.error?' ('+r.error+')':'');if(r&&r.error==='session'){S.mu=null;S.token=null;LS.del('ev_token');S.view='login';render();return}}
   }catch(e){f.err=e.net?'Нет связи. Ничего не загружено, повторите.':'Ошибка сервера.'}
   S.mu.busy=false;await muReloadBatches();
 }
