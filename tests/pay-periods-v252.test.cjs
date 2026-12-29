@@ -9,7 +9,7 @@ function box(today,cal){
     addDays:(iso,n)=>{const p=iso.split('-').map(Number);return new Date(Date.UTC(p[0],p[1]-1,p[2]+n)).toISOString().slice(0,10)},
     rpc:async()=>({ok:false}),money:v=>String(v),esc:v=>String(v),ruDate:v=>v,toast(){},paint(){},overlay(){},closeOv(){},$:()=>null,
     window:{addEventListener(){}},document:{querySelectorAll:()=>[],addEventListener(){},hidden:false},navigator:{},setTimeout,clearTimeout,setInterval:()=>0};
-  vm.createContext(ctx);vm.runInContext(src+'\n;this.__t={perStart,perEnd,perLabel,payPeriods,payCalSet,payCalFind,payCalClear,halfEnd,nextPerLabel};',ctx);
+  vm.createContext(ctx);vm.runInContext(src+'\n;this.__t={perStart,perEnd,perLabel,payPeriods,payCalSet,payCalFind,payCalClear,halfEnd,nextPerLabel,muParseVM,muIndex,muPickVM,ctx:this};',ctx);
   return ctx.__t;
 }
 let n=0;const ok=(c,m)=>{assert.ok(c,m);n++};
@@ -43,4 +43,21 @@ ok(cont,'contiguous');
 ok(box('2026-12-28',[{from:1}]).perEnd('2026-12-16')==='2026-12-31','bad cache ignored');
 // 7. сброс календаря — снова половины
 t.payCalClear();ok(t.perEnd('2026-12-16')==='2026-12-31','clear -> halves');
-console.log('pay-periods-v252: '+n+' ok');
+// 8. 2.0.58: файл врачей за свой период (29.12: клиент пускал только половины)
+(async()=>{
+  const sheet=(f,t)=>[['Период','ФИО','Сумма ЗП'],[f+' - '+t,'Иванова Анна',100.5]];
+  const pick=async(f,to,srv)=>{
+    const b=box('2026-12-29',cal),c=b.ctx;
+    c.S.payCalSrv=srv;c.S.mu={files:[],idx:b.muIndex([{id:1,full_name:'Иванова Анна',short_name:'Иванова А.'}])};
+    c.XLSX=c.window.XLSX={read:()=>({SheetNames:['a'],Sheets:{a:1}}),utils:{sheet_to_json:()=>sheet(f,to)}};
+    c.Uint8Array=Uint8Array;c.crypto=c.window.crypto=require('crypto').webcrypto;
+    await b.muPickVM({value:'x',files:[{name:'marksa.xls',arrayBuffer:async()=>new ArrayBuffer(4)}]});
+    const r=c.S.mu.files[0];assert.ok(!r.err,r.err);return r.parsed;
+  };
+  let r=await pick('2026-12-16','2026-12-29',true);ok(!r.fatal&&r.rows.length===1&&r.total===100.5,'16–29 принят: '+r.fatal);
+  r=await pick('2026-12-16','2026-12-31',true);ok(/Нужен файл за 2026-12-16 — 2026-12-29/.test(r.fatal),'16–31 отказ с нужными датами');
+  r=await pick('2026-12-01','2026-12-15',true);ok(!r.fatal,'обычная половина принята');
+  r=await pick('2026-12-16','2026-12-29',false);ok(!r.fatal,'без календаря решает сервер');
+  r=await pick('2026-12-29','2026-12-16',true);ok(!!r.fatal,'перевёрнутые даты отказ');
+  console.log('pay-periods-v252: '+n+' ok');
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -798,17 +798,17 @@ async function loadPplShifts(from,to){
   if(S.view==='pay'&&S.pplMode)paint();
 }
 /* 2.0.52 П-2: руководитель меняет конец первого нерассчитанного периода (сервер ev_payroll_period_set) */
-const PER_ERR={period:'Дата должна быть не раньше начала периода и не дальше 45 дней от него.',period_locked:'В этом периоде уже есть выплаты, расчёт или файл врачей — конец менять нельзя.',subsequent_period:'Дальше уже есть изменённый период. Сначала верните его.',overlap:'Периоды пересекаются. Обновите экран.',gap:'Календарь периодов не найден. Обновите экран.',forbidden:'Нет доступа',session:'Сессия закончилась, войдите заново'};
+const PER_ERR={period:'Дата должна быть не раньше начала периода и не дальше 45 дней от него.',period_locked:'В этом периоде уже есть выплаты, расчёт или файл врачей. Сначала отмените загрузки в «Что уже загружено», потом меняйте дату.',subsequent_period:'Дальше уже есть изменённый период. Сначала верните его.',overlap:'Периоды пересекаются. Обновите экран.',gap:'Календарь периодов не найден. Обновите экран.',forbidden:'Нет доступа',session:'Сессия закончилась, войдите заново'};
 function payEndHtml(f,t,mu){
   if(!S.payCalSrv||mu||!S.payNext||f!==S.payNext||S.paySafe)return '';
   const std=t===halfEnd(f);
-  return '<div class="card"><div class="srow"><span>Плачу по<br><small style="color:var(--mute)">'+(std?'обычный период':'период изменён')+'</small></span><b>'+ruDate(t)+'</b></div>'
+  return '<div class="card"><div class="srow"><span>Плачу за работу по<br><small style="color:var(--mute)">'+(std?'обычный период':'период изменён')+'</small></span><b>'+ruDate(t)+'</b></div>'
     +'<button class="btn sec small" data-act="perendform" style="margin-top:6px">Изменить конец периода</button></div>';
 }
 function payEndForm(){
   const f=S.payFrom,t=S.payTo;if(!f||f!==S.payNext)return;
-  overlay('<h2>Конец периода</h2><p class="hint">Период начинается '+ruDate(f)+'. Выберите, по какое число включительно платите. Следующий период начнётся на другой день сам. Без изменения — обычные 1–15 и 16–конец месяца.</p>'
-    +'<label class="f"><span>Плачу по</span><input id="pe_to" type="date" min="'+f+'" max="'+payDay(f,44)+'" value="'+esc(t)+'"></label>'
+  overlay('<h2>Конец периода</h2><p class="hint">Период начинается '+ruDate(f)+'. Выберите последний день работы, за который платите. Это не день выплаты: платите 30-го за работу по 29-е — ставьте 29-е. Следующий период начнётся на другой день сам. Без изменения — обычные 1–15 и 16–конец месяца.</p>'
+    +'<label class="f"><span>Последний день работы (включительно)</span><input id="pe_to" type="date" min="'+f+'" max="'+payDay(f,44)+'" value="'+esc(t)+'"></label>'
     +'<button class="btn" data-act="perendgo" style="margin-top:8px">Сохранить</button>'
     +(t!==halfEnd(f)?'<button class="btn sec" data-act="perendstd" style="margin-top:8px">Вернуть обычный: по '+ruDate(halfEnd(f))+'</button>':'')
     +'<button class="btn sec" data-act="ovclose" style="margin-top:8px">Отмена</button>');
@@ -1572,9 +1572,8 @@ const muKey=s=>{const t=muWords(s);return t.length>1?t[0]+'|'+t[1][0]:t.length?t
 function muIndex(people){const m={};(people||[]).forEach(p=>{[p.full_name,p.short_name].forEach(n=>{const k=n?muKey(n):null;if(k){(m[k]=m[k]||new Set()).add(p.id)}})});return m}
 function muMatch(idx,fio){const ids=idx[muKey(fio)];if(!ids||!ids.size)return{err:'нет в списке сотрудников'};if(ids.size>1)return{err:'несколько совпадений'};return{id:[...ids][0]}}
 const muR2=x=>Math.round(x*100)/100;
-const muPeriodEnd=d=>Number(d.slice(8,10))<=15?d.slice(0,8)+'15':new Date(Date.UTC(Number(d.slice(0,4)),Number(d.slice(5,7)),0)).toISOString().slice(0,10);
-const muPeriodStart=d=>Number(d.slice(8,10))<=15?d.slice(0,8)+'01':d.slice(0,8)+'16';
-const muPeriodOk=(f,t)=>/^\d{4}-\d{2}-\d{2}$/.test(f)&&/^\d{4}-\d{2}-\d{2}$/.test(t)&&muPeriodStart(f)===f&&muPeriodEnd(f)===t;
+/* 2.0.58: период файла сверяют календарь выплат (muPickVM) и сервер; здесь только форма дат */
+const muPeriodOk=(f,t)=>/^\d{4}-\d{2}-\d{2}$/.test(f)&&/^\d{4}-\d{2}-\d{2}$/.test(t)&&f<=t;
 /* rows2d: массив строк листа (массивы ячеек). Ожидаются колонки «Период», «ФИО», «Сумма ЗП». */
 function muParseVM(rows2d,idx){
   const out={period:null,rows:[],issues:[],total:0,fatal:null};
@@ -1597,7 +1596,7 @@ function muParseVM(rows2d,idx){
   });
   if(periods.size!==1){out.fatal='В файле '+(periods.size?'несколько периодов: '+[...periods].join('; '):'нет распознанных периодов');return out}
   const p=[...periods][0].split('|');out.period=p;
-  if(!muPeriodOk(p[0],p[1]))out.fatal='Период '+p[0]+' — '+p[1]+' не 1–15 и не 16–конец месяца';
+  if(!muPeriodOk(p[0],p[1]))out.fatal='Период '+p[0]+' — '+p[1]+': начало позже конца';
   out.total=muR2(out.rows.reduce((s,r)=>s+r.amount,0));
   return out;
 }
@@ -1696,7 +1695,7 @@ function muHealthRows(h,nowMs,tt){tt=tt||(x=>x);
 const muAgeTxt=a=>a==null?'нет данных':a<1?'меньше часа назад':a<48?Math.round(a)+' ч назад':Math.round(a/24)+' дн назад';
 /*MU-PARSE-END*/
 const muF=n=>Number(n||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
-const MU_ERR={session:'Сессия закончилась. Войдите заново.',forbidden:'Раздел только для руководителя.',duplicate_file:'Этот файл уже загружен.',period_or_kind:'Период должен быть 1–15 или 16–конец месяца.',period_issued:'Период уже выдан. Выберите другой',period:'Проверьте даты расчётного периода. Разница между датами не должна превышать 45 дней.',period_future:'Период начинается позже даты платежа. Выберите другой',before_start:'Учёт в системе начинается с 16.10.2026.',row:'В файле есть сотрудник, которого нет в списке.',duplicate_person:'Один сотрудник дважды в файле.',branch:'Выберите филиал.',branch_already_loaded:'По этому филиалу и периоду файл уже загружен. Сначала отмените прежнюю загрузку.',input:'Файл не прошёл проверку.',pin_format:'PIN: ровно 6 цифр.',person:'Сотрудник не найден.'};
+const MU_ERR={session:'Сессия закончилась. Войдите заново.',forbidden:'Раздел только для руководителя.',duplicate_file:'Этот файл уже загружен.',period_or_kind:'Даты файла не совпадают с периодом выплаты.',period_issued:'Период уже выдан. Выберите другой',period:'Проверьте даты расчётного периода. Разница между датами не должна превышать 45 дней.',period_future:'Период начинается позже даты платежа. Выберите другой',before_start:'Учёт в системе начинается с 16.10.2026.',row:'В файле есть сотрудник, которого нет в списке.',duplicate_person:'Один сотрудник дважды в файле.',branch:'Выберите филиал.',branch_already_loaded:'По этому филиалу и периоду файл уже загружен. Сначала отмените прежнюю загрузку.',input:'Файл не прошёл проверку.',pin_format:'PIN: ровно 6 цифр.',person:'Сотрудник не найден.'};
 const muBrTitle=id=>(BRANCHES.find(b=>b.id===id)||{title:id||'—'}).title;
 function muLoadX(){
   if(window.XLSX)return Promise.resolve();
@@ -1743,6 +1742,8 @@ async function muPickVM(input){
       const ws=wb.Sheets[wb.SheetNames[0]];
       const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
       f.parsed=muParseVM(rows,S.mu.idx);
+      const pp=f.parsed.fatal?null:f.parsed.period,q=pp&&S.payCalSrv?payCalFind(pp[0]):null;
+      if(q&&(q[0]!==pp[0]||q[1]!==pp[1]))f.parsed.fatal='Нужен файл за '+ruDate(q[0])+' — '+ruDate(q[1])+', а этот за '+ruDate(pp[0])+' — '+ruDate(pp[1])+'.';
     }catch(e){f.err=e&&e.message==='nocrypto'?'Нужно открывать приложение по https.':'Не удалось прочитать файл.'}
     S.mu.files.push(f);
   }
